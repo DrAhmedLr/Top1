@@ -1,4 +1,5 @@
 import React from 'react';
+import { Platform } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useTheme } from '../theme/ThemeProvider';
 import { LandingScreen } from '../screens/auth/LandingScreen';
@@ -14,12 +15,24 @@ import type { AuthStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
 
+function getInitialWebResetToken(): { isResetPath: boolean; token?: string } {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') {
+    return { isResetPath: false };
+  }
+  if (window.location.pathname !== '/new-password') {
+    return { isResetPath: false };
+  }
+  const token = new URLSearchParams(window.location.search).get('token') ?? undefined;
+  return { isResetPath: true, token };
+}
+
 export function AuthNavigator() {
   const { theme } = useTheme();
+  const webReset = getInitialWebResetToken();
 
   return (
     <Stack.Navigator
-      initialRouteName="Landing"
+      initialRouteName={webReset.isResetPath ? 'NewPassword' : 'Landing'}
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: theme.colors.background },
@@ -29,7 +42,11 @@ export function AuthNavigator() {
       <Stack.Screen name="Landing" component={LandingScreen} />
       <Stack.Screen name="SignIn" component={SignInScreen} />
       <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
-      <Stack.Screen name="NewPassword" component={NewPasswordScreen} />
+      <Stack.Screen
+        name="NewPassword"
+        component={NewPasswordScreen}
+        initialParams={webReset.token ? { token: webReset.token } : undefined}
+      />
       <Stack.Screen name="OnboardingQuestionnaire" component={OnboardingQuestionnaireScreen} />
       <Stack.Screen name="OnboardingRankDemo" component={OnboardingRankDemoScreen} />
       <Stack.Screen name="OnboardingPlanAndGoal" component={OnboardingPlanAndGoalScreen} />

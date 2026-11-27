@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { trpc } from '../../api/trpc';
 import {
@@ -17,13 +17,31 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'NewPassword'>;
 
 export function NewPasswordScreen({ navigation, route }: Props) {
   const { showAlert } = useAlert();
-  const [token, setToken] = useState(route.params?.token ?? '');
+  const [token, setToken] = useState(() => {
+    if (route.params?.token) return route.params.token;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('token') ?? '';
+    }
+    return '';
+  });
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (route.params?.token) {
+      setToken(route.params.token);
+    }
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.search.includes('token=')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, [route.params?.token]);
+
   const resetMutation = trpc.auth.resetPassword.useMutation({
     onSuccess: () => {
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.pathname === '/new-password') {
+        window.history.replaceState(null, '', '/');
+      }
       showAlert({
         title: 'Password Updated',
         message: 'You can now sign in with your new password.',

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
 import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -78,6 +78,26 @@ function InnerApp() {
   const setUser = useAuthStore((s) => s.setUser);
   const serverStatus = useAppStore((s) => s.serverStatus);
   const [bootTimedOut, setBootTimedOut] = useState(false);
+  const [forcePasswordResetRoute, setForcePasswordResetRoute] = useState(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+    return window.location.pathname === '/new-password';
+  });
+
+  useEffect(() => {
+    if (!forcePasswordResetRoute || !isHydrated) return;
+    if (isAuthenticated) {
+      void useAuthStore.getState().clearSession();
+    }
+  }, [forcePasswordResetRoute, isHydrated, isAuthenticated]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onPopState = () => {
+      setForcePasswordResetRoute(window.location.pathname === '/new-password');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const [fontsLoaded, fontError] = useFonts({
     Figtree_400Regular,
@@ -176,7 +196,7 @@ function InnerApp() {
         </View>
       ) : null}
       <NavigationContainer theme={navTheme} linking={linkingConfig}>
-        {isAuthenticated ? <MainNavigator /> : <AuthNavigator />}
+        {isAuthenticated && !forcePasswordResetRoute ? <MainNavigator /> : <AuthNavigator />}
       </NavigationContainer>
     </View>
   );
