@@ -1,5 +1,5 @@
-import fs from 'node:fs';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
+import apkCatalogData from './apkExercisesCatalog.json';
 import {
   addDays,
   buildProgram,
@@ -146,14 +146,26 @@ export const SEED_FOODS = [
 
 export async function seedDatabase(db: AppDatabase): Promise<void> {
   const now = new Date().toISOString();
+  const allowDemoSeed =
+    process.env.TOP1_SEED_DEMO_USERS === 'true' ||
+    (process.env.NODE_ENV !== 'production' && process.env.VERCEL !== '1');
 
-  // 1. Seed core curated exercises idempotently
-  const seededNames = new Set<string>();
-  for (const ex of SEED_EXERCISES) {
-    seededNames.add(ex.name.toLowerCase().trim());
-    await db
-      .insert(exercises)
-      .values({
+  // Fast path: skip catalog/reference inserts on cold starts when already populated
+  const [exCountRow] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(exercises);
+  const [shopCountRow] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(shopItems);
+  const catalogAlreadySeeded =
+    Number(exCountRow?.count ?? 0) >= 600 && Number(shopCountRow?.count ?? 0) >= 1;
+
+  if (!catalogAlreadySeeded) {
+    // 1. Seed core curated exercises idempotently in a single batch
+    const seededNames = new Set<string>();
+    const coreExerciseRows = SEED_EXERCISES.map((ex) => {
+      seededNames.add(ex.name.toLowerCase().trim());
+      return {
         id: ex.id,
         name: ex.name,
         equipment: ex.equipment,
@@ -166,15 +178,15 @@ export async function seedDatabase(db: AppDatabase): Promise<void> {
         includesBodyweight: ex.bw,
         isRankable: true,
         createdAt: now,
-      })
-      .onConflictDoNothing();
-  }
+      };
+    });
+    if (coreExerciseRows.length > 0) {
+      await db.insert(exercises).values(coreExerciseRows).onConflictDoNothing();
+    }
 
-  // 1b. Seed all 630 illustrated APK exercises from apkExercisesCatalog.json idempotently
-  try {
-    const catalogUrl = new URL('./apkExercisesCatalog.json', import.meta.url);
-    if (fs.existsSync(catalogUrl)) {
-      const apkCatalog = JSON.parse(fs.readFileSync(catalogUrl, 'utf8')) as Array<{
+    // 1b. Seed all 630 illustrated APK exercises from apkExercisesCatalog.json idempotently
+    try {
+      const apkCatalog = apkCatalogData as Array<{
         id: string;
         slug: string;
         name: string;
@@ -186,48 +198,44 @@ export async function seedDatabase(db: AppDatabase): Promise<void> {
         femaleFactor: number;
         instructions: string;
       }>;
-      const toInsert = apkCatalog
-        .filter((item) => !seededNames.has(item.name.toLowerCase().trim()))
-        .map((item) => ({
-          id: item.id,
-          name: item.name,
-          equipment: item.equipment,
-          inputType: item.isBodyweight ? 'bodyweight_reps' : 'weight_reps',
-          primaryMusclesJson: JSON.stringify([item.primaryMuscle]),
-          secondaryMusclesJson: JSON.stringify(item.secondaryMuscles),
-          instructions: item.instructions,
-          maleBaseFactor: Number((item.maleFactor * 3.2).toFixed(2)),
-          femaleBaseFactor: Number((item.femaleFactor * 2.8).toFixed(2)),
-          includesBodyweight: item.isBodyweight,
-          isRankable: item.primaryMuscle !== 'Cardio',
-          createdAt: now,
-        }));
+      if (Array.isArray(apkCatalog) && apkCatalog.length > 0) {
+        const toInsert = apkCatalog
+          .filter((item) => !seededNames.has(item.name.toLowerCase().trim()))
+          .map((item) => ({
+            id: item.id,
+            name: item.name,
+            equipment: item.equipment,
+            inputType: item.isBodyweight ? 'bodyweight_reps' : 'weight_reps',
+            primaryMusclesJson: JSON.stringify([item.primaryMuscle]),
+            secondaryMusclesJson: JSON.stringify(item.secondaryMuscles),
+            instructions: item.instructions,
+            maleBaseFactor: Number((item.maleFactor * 3.2).toFixed(2)),
+            femaleBaseFactor: Number((item.femaleFactor * 2.8).toFixed(2)),
+            includesBodyweight: item.isBodyweight,
+            isRankable: item.primaryMuscle !== 'Cardio',
+            createdAt: now,
+          }));
 
-      // Insert in fast chunks of 100
-      for (let i = 0; i < toInsert.length; i += 100) {
-        const chunk = toInsert.slice(i, i + 100);
-        await db.insert(exercises).values(chunk).onConflictDoNothing();
+        // Insert in fast chunks of 100
+        for (let i = 0; i < toInsert.length; i += 100) {
+          const chunk = toInsert.slice(i, i + 100);
+          await db.insert(exercises).values(chunk).onConflictDoNothing();
+        }
       }
+    } catch {
+      // Non-fatal if catalog json is absent in minimal test builds
     }
-  } catch {
-    // Non-fatal if catalog json is absent in minimal test builds
-  }
 
-  // 2. Seed foods idempotently
-  for (const food of SEED_FOODS) {
+    // 2. Seed foods idempotently in a single batch
     await db
       .insert(foods)
-      .values({
-        ...food,
-        createdAt: now,
-      })
+      .values(SEED_FOODS.map((food) => ({ ...food, createdAt: now })))
       .onConflictDoNothing();
-  }
 
-  // 2b. Seed quests, medals & shop items idempotently
-  await db
-    .insert(quests)
-    .values([
+    // 2b. Seed quests, medals & shop items idempotently
+    await db
+      .insert(quests)
+      .values([
       { id: 'qst_1', category: 'daily', title: 'Complete a Workout', description: 'Log at least 1 finished workout session today.', targetCount: 1, rewardXp: 200, rewardCredits: 75, metricKey: 'workouts' },
       { id: 'qst_2', category: 'weekly', title: 'Volume Builder', description: 'Complete 30 working sets across the week.', targetCount: 30, rewardXp: 450, rewardCredits: 150, metricKey: 'sets' },
       { id: 'qst_3', category: 'weekly', title: 'Consistency Champion', description: 'Log 4 workouts this week.', targetCount: 4, rewardXp: 600, rewardCredits: 200, metricKey: 'workouts' },
@@ -258,10 +266,9 @@ export async function seedDatabase(db: AppDatabase): Promise<void> {
     ])
     .onConflictDoNothing();
 
+  }
+
   // 3. Never seed demo accounts with hardcoded credentials in production/Vercel unless explicitly opted in
-  const allowDemoSeed =
-    process.env.TOP1_SEED_DEMO_USERS === 'true' ||
-    (process.env.NODE_ENV !== 'production' && process.env.VERCEL !== '1');
   if (!allowDemoSeed) {
     return;
   }

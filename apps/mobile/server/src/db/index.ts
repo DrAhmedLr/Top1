@@ -532,14 +532,36 @@ export async function createDatabase(dbUrl?: string, authToken?: string): Promis
   }
 
   const client = createClient(token ? { url, authToken: token } : { url });
-  for (const sql of DDL_STATEMENTS) {
-    await client.execute(sql);
-  }
-  for (const sql of SAFE_ALTER_STATEMENTS) {
+
+  // Fast path for warm persistent remote databases (Turso/libSQL): skip 50+ DDL round-trips
+  // when the latest schema table and upgraded columns already exist.
+  let schemaReady = false;
+  if (!url.startsWith('file:') && url !== ':memory:') {
     try {
-      await client.execute(sql);
+      const check = await client.execute(
+        `SELECT (SELECT count(*) FROM sqlite_master WHERE type='table' AND name='feature_request_votes') AS has_latest_table,
+                (SELECT count(*) FROM pragma_table_info('users') WHERE name='time_zone') AS has_latest_col`
+      );
+      const row = check.rows[0];
+      if (Number(row?.has_latest_table ?? 0) === 1 && Number(row?.has_latest_col ?? 0) === 1) {
+        schemaReady = true;
+      }
     } catch {
-      // Column already exists on upgraded databases
+      schemaReady = false;
+    }
+  }
+
+  if (!schemaReady) {
+    await client.batch(
+      DDL_STATEMENTS.map((sql) => ({ sql, args: [] })),
+      'write'
+    );
+    for (const sql of SAFE_ALTER_STATEMENTS) {
+      try {
+        await client.execute(sql);
+      } catch {
+        // Column already exists on upgraded databases
+      }
     }
   }
   const db = drizzle(client, { schema });

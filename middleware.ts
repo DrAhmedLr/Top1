@@ -19,6 +19,7 @@ const SPA_EXACT_ROUTES = new Set([
   '/leaderboard',
   '/shop',
   '/notifications',
+  '/new-password',
 ]);
 
 const SPA_PREFIX_ROUTES = [

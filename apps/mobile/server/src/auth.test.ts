@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@libsql/client';
 import { createDatabase, type AppDatabase } from './db/index.js';
 import { seedDatabase } from './db/seed.js';
@@ -109,16 +109,50 @@ describe('@apexlift/server auth, user & rank preview API', () => {
       caller.auth.refreshToken({ refreshToken: res.refreshToken })
     ).rejects.toThrow('Session not found');
 
-    // In production/Vercel, devResetToken must never be leaked in the response
+    // In production/Vercel without RESEND_API_KEY, refuse cleanly rather than silently dropping email
     const prevVercel = process.env.VERCEL;
+    const prevResendKey = process.env.RESEND_API_KEY;
     process.env.VERCEL = '1';
+    delete process.env.RESEND_API_KEY;
     try {
-      const prodReq = await caller.auth.requestPasswordReset({ email: 'demo@apexlift.app' });
-      expect(prodReq.ok).toBe(true);
-      expect(prodReq.devResetToken).toBeNull();
+      await expect(
+        caller.auth.requestPasswordReset({ email: 'demo@apexlift.app' })
+      ).rejects.toThrow('currently unavailable');
+
+      // With RESEND_API_KEY configured, deliver via Resend and never leak devResetToken
+      process.env.RESEND_API_KEY = 're_test_key';
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 'email_123' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+      try {
+        const prodReq = await caller.auth.requestPasswordReset({ email: 'demo@apexlift.app' });
+        expect(prodReq.ok).toBe(true);
+        expect(prodReq.devResetToken).toBeNull();
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        const [calledUrl, calledInit] = fetchSpy.mock.calls[0];
+        expect(calledUrl).toBe('https://api.resend.com/emails');
+        const payload = JSON.parse(String(calledInit?.body)) as {
+          from: string;
+          to: string[];
+          subject: string;
+          html: string;
+          text: string;
+        };
+        expect(payload.to).toEqual(['demo@apexlift.app']);
+        expect(payload.from).toContain('auth.top1.fit');
+        expect(payload.html).toContain('/new-password?token=');
+        expect(payload.text).toContain('/new-password?token=');
+      } finally {
+        fetchSpy.mockRestore();
+      }
     } finally {
       if (prevVercel === undefined) delete process.env.VERCEL;
       else process.env.VERCEL = prevVercel;
+      if (prevResendKey === undefined) delete process.env.RESEND_API_KEY;
+      else process.env.RESEND_API_KEY = prevResendKey;
     }
 
     const relogin = await caller.auth.signIn({

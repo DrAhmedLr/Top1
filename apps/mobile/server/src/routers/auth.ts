@@ -32,6 +32,11 @@ import {
   signAccessToken,
   verifyPasswordAsync,
 } from '../lib/auth.js';
+import {
+  buildPasswordResetUrl,
+  isEmailDeliveryConfigured,
+  sendPasswordResetEmail,
+} from '../lib/email.js';
 import { protectedProcedure, publicProcedure, router } from '../trpc.js';
 
 export function serializeUser(row: typeof users.$inferSelect) {
@@ -392,9 +397,20 @@ export const authRouter = router({
   requestPasswordReset: publicProcedure
     .input(resetPasswordRequestSchema)
     .mutation(async ({ ctx, input }) => {
+      const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+      const emailConfigured = isEmailDeliveryConfigured();
+
+      if (isProd && !emailConfigured) {
+        console.error('[auth] RESEND_API_KEY is not configured; cannot send password reset email.');
+        throw new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Password reset email delivery is currently unavailable. Please contact support.',
+        });
+      }
+
       const emailLower = input.email.toLowerCase();
       const [user] = await ctx.db
-        .select({ id: users.id })
+        .select({ id: users.id, email: users.email, displayName: users.displayName })
         .from(users)
         .where(eq(users.email, emailLower))
         .limit(1);
@@ -415,9 +431,26 @@ export const authRouter = router({
         createdAt: now,
       });
 
-      // Only expose the raw token outside production so local dev/tests can verify the flow without SMTP.
-      const allowDevToken = process.env.NODE_ENV !== 'production' && process.env.VERCEL !== '1';
-      return { ok: true, devResetToken: allowDevToken ? token : (null as string | null) };
+      if (emailConfigured) {
+        try {
+          await sendPasswordResetEmail({
+            to: user.email,
+            displayName: user.displayName,
+            token,
+            resetUrl: buildPasswordResetUrl(token),
+          });
+        } catch (err) {
+          console.error('[auth] Failed to send password reset email:', err);
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'Unable to send password reset email right now. Please try again shortly.',
+          });
+        }
+        return { ok: true, devResetToken: null as string | null };
+      }
+
+      // Only expose the raw token in local dev/tests when no email provider is configured.
+      return { ok: true, devResetToken: token as string | null };
     }),
 
   resetPassword: publicProcedure

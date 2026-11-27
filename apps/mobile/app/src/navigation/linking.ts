@@ -6,7 +6,7 @@ export const linkingConfig: LinkingOptions<AuthStackParamList & MainStackParamLi
   prefixes: [Linking.createURL('/'), 'top1://', 'https://top1.fit'],
   config: {
     screens: {
-      NewPassword: 'reset-password',
+      NewPassword: 'new-password',
       BottomNavTabs: {
         screens: {
           HomeTab: 'home',
