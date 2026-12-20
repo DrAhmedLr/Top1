@@ -150,17 +150,22 @@ export async function seedDatabase(db: AppDatabase): Promise<void> {
     process.env.TOP1_SEED_DEMO_USERS === 'true' ||
     (process.env.NODE_ENV !== 'production' && process.env.VERCEL !== '1');
 
-  // Fast path: skip catalog/reference inserts on cold starts when already populated
-  const [exCountRow] = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(exercises);
-  const [shopCountRow] = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(shopItems);
-  const catalogAlreadySeeded =
-    Number(exCountRow?.count ?? 0) >= 600 && Number(shopCountRow?.count ?? 0) >= 1;
+  // Check each catalog table independently so a partial seed never leaves quests/medals/foods empty
+  const [[exCountRow], [shopCountRow], [questCountRow], [medalCountRow], [foodCountRow]] =
+    await Promise.all([
+      db.select({ count: sql<number>`count(*)` }).from(exercises),
+      db.select({ count: sql<number>`count(*)` }).from(shopItems),
+      db.select({ count: sql<number>`count(*)` }).from(quests),
+      db.select({ count: sql<number>`count(*)` }).from(medals),
+      db.select({ count: sql<number>`count(*)` }).from(foods),
+    ]);
+  const needExercises = Number(exCountRow?.count ?? 0) < 600;
+  const needFoods = Number(foodCountRow?.count ?? 0) < 10;
+  const needQuests = Number(questCountRow?.count ?? 0) < 3;
+  const needMedals = Number(medalCountRow?.count ?? 0) < 5;
+  const needShop = Number(shopCountRow?.count ?? 0) < 1;
 
-  if (!catalogAlreadySeeded) {
+  if (needExercises) {
     // 1. Seed core curated exercises idempotently in a single batch
     const seededNames = new Set<string>();
     const coreExerciseRows = SEED_EXERCISES.map((ex) => {
@@ -225,37 +230,45 @@ export async function seedDatabase(db: AppDatabase): Promise<void> {
     } catch {
       // Non-fatal if catalog json is absent in minimal test builds
     }
+  }
 
+  if (needFoods) {
     // 2. Seed foods idempotently in a single batch
     await db
       .insert(foods)
       .values(SEED_FOODS.map((food) => ({ ...food, createdAt: now })))
       .onConflictDoNothing();
+  }
 
-    // 2b. Seed quests, medals & shop items idempotently
+  if (needQuests) {
+    // 2b. Seed quests idempotently
     await db
       .insert(quests)
       .values([
-      { id: 'qst_1', category: 'daily', title: 'Complete a Workout', description: 'Log at least 1 finished workout session today.', targetCount: 1, rewardXp: 200, rewardCredits: 75, metricKey: 'workouts' },
-      { id: 'qst_2', category: 'weekly', title: 'Volume Builder', description: 'Complete 30 working sets across the week.', targetCount: 30, rewardXp: 450, rewardCredits: 150, metricKey: 'sets' },
-      { id: 'qst_3', category: 'weekly', title: 'Consistency Champion', description: 'Log 4 workouts this week.', targetCount: 4, rewardXp: 600, rewardCredits: 200, metricKey: 'workouts' },
-    ])
-    .onConflictDoNothing();
+        { id: 'qst_1', category: 'daily', title: 'Complete a Workout', description: 'Log at least 1 finished workout session today.', targetCount: 1, rewardXp: 200, rewardCredits: 75, metricKey: 'workouts' },
+        { id: 'qst_2', category: 'weekly', title: 'Volume Builder', description: 'Complete 30 working sets across the week.', targetCount: 30, rewardXp: 450, rewardCredits: 150, metricKey: 'sets' },
+        { id: 'qst_3', category: 'weekly', title: 'Consistency Champion', description: 'Log 4 workouts this week.', targetCount: 4, rewardXp: 600, rewardCredits: 200, metricKey: 'workouts' },
+      ])
+      .onConflictDoNothing();
+  }
 
-  await db
-    .insert(medals)
-    .values([
-      { id: 'mdl_first', name: 'First Session', description: 'Complete your first ranked workout.', icon: 'rocket', tierColor: '#59B9F9', targetValue: 1, metricKey: 'workouts' },
-      { id: 'mdl_streak7', name: '7-Day Fire', description: 'Hold a 7-day training streak.', icon: 'flame', tierColor: '#F59E0B', targetValue: 7, metricKey: 'streak' },
-      { id: 'mdl_gold', name: 'Gold Standard', description: 'Reach 400+ SR overall Bodyrank.', icon: 'trophy', tierColor: '#D3A313', targetValue: 400, metricKey: 'rating' },
-      { id: 'mdl_plat', name: 'Platinum Club', description: 'Reach 500+ SR overall Bodyrank.', icon: 'diamond', tierColor: '#5EDED6', targetValue: 500, metricKey: 'rating' },
-      { id: 'mdl_50w', name: '50 Sessions', description: 'Log 50 lifetime workouts.', icon: 'barbell', tierColor: '#B465D0', targetValue: 50, metricKey: 'workouts' },
-    ])
-    .onConflictDoNothing();
+  if (needMedals) {
+    await db
+      .insert(medals)
+      .values([
+        { id: 'mdl_first', name: 'First Session', description: 'Complete your first ranked workout.', icon: 'rocket', tierColor: '#59B9F9', targetValue: 1, metricKey: 'workouts' },
+        { id: 'mdl_streak7', name: '7-Day Fire', description: 'Hold a 7-day training streak.', icon: 'flame', tierColor: '#F59E0B', targetValue: 7, metricKey: 'streak' },
+        { id: 'mdl_gold', name: 'Gold Standard', description: 'Reach 400+ SR overall Bodyrank.', icon: 'trophy', tierColor: '#D3A313', targetValue: 400, metricKey: 'rating' },
+        { id: 'mdl_plat', name: 'Platinum Club', description: 'Reach 500+ SR overall Bodyrank.', icon: 'diamond', tierColor: '#5EDED6', targetValue: 500, metricKey: 'rating' },
+        { id: 'mdl_50w', name: '50 Sessions', description: 'Log 50 lifetime workouts.', icon: 'barbell', tierColor: '#B465D0', targetValue: 50, metricKey: 'workouts' },
+      ])
+      .onConflictDoNothing();
+  }
 
-  await db
-    .insert(shopItems)
-    .values([
+  if (needShop) {
+    await db
+      .insert(shopItems)
+      .values([
       { id: 'shp_title_titan', category: 'title', name: 'Iron Vanguard', description: 'Display the Iron Vanguard title on your profile & feed.', rarity: 'rare', costCredits: 150, previewValue: 'Iron Vanguard' },
       { id: 'shp_title_apex', category: 'title', name: 'Apex Challenger', description: 'Prestigious title for top ranked lifters.', rarity: 'epic', costCredits: 300, previewValue: 'Apex Challenger' },
       { id: 'shp_border_sky', category: 'border', name: 'Electric Halo', description: 'Glowing electric-sky avatar frame.', rarity: 'rare', costCredits: 180, previewValue: '#59B9F9' },
@@ -380,6 +393,7 @@ export async function seedDatabase(db: AppDatabase): Promise<void> {
         totalWorkouts: u.totalWorkouts,
         totalVolumeKg: u.totalVolumeKg,
         referralCode: u.referralCode,
+        isPublicLeaderboard: true,
         createdAt: now,
         updatedAt: now,
       })
@@ -728,6 +742,7 @@ async function seedTop1DemoData(db: AppDatabase, now: string): Promise<void> {
     method: string;
     exerciseMode?: string;
     bodyWeightKg?: number;
+    protocol?: { id: string; peakRer?: number; referencePopulation?: string };
   }> = [
     // Historical progression on pushups & bench_1rm so Personal Monte Carlo Forecast is active immediately
     { id: 'obs_demo_push_1', metricId: 'pushups', value: 30, unit: 'reps', daysAgo: 28, seq: 1, method: 'manual', bodyWeightKg: 82 },
@@ -759,7 +774,7 @@ async function seedTop1DemoData(db: AppDatabase, now: string): Promise<void> {
     { id: 'obs_demo_cysc_1', metricId: 'cystatin_c', value: 0.74, unit: 'mg/L', daysAgo: 18, seq: 27, method: 'lab' },
     { id: 'obs_demo_ggt_1', metricId: 'ggt', value: 17, unit: 'U/L', daysAgo: 18, seq: 28, method: 'lab' },
     { id: 'obs_demo_bp_1', metricId: 'bp_systolic', value: 114, unit: 'mmHg', daysAgo: 5, seq: 29, method: 'device' },
-    { id: 'obs_demo_vo2_1', metricId: 'vo2_max', value: 54.6, unit: 'mL/kg/min', daysAgo: 12, seq: 30, method: 'direct_cpet', exerciseMode: 'treadmill' },
+    { id: 'obs_demo_vo2_1', metricId: 'vo2_max', value: 54.6, unit: 'mL/kg/min', daysAgo: 12, seq: 30, method: 'direct_cpet', exerciseMode: 'treadmill', protocol: { id: 'cpet_treadmill_v1', peakRer: 1.12, referencePopulation: 'matches' } },
   ];
 
   for (const o of demoObsSeed) {
@@ -777,6 +792,8 @@ async function seedTop1DemoData(db: AppDatabase, now: string): Promise<void> {
         sequence: o.seq,
         method: o.method,
         exerciseMode: o.exerciseMode ?? null,
+        protocolJson: 'protocol' in o && o.protocol ? JSON.stringify(o.protocol) : null,
+        localDate: ts.slice(0, 10),
         bodyWeightKg: o.bodyWeightKg ?? null,
         cleared: false,
         source: 'seed',

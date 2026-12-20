@@ -75,7 +75,9 @@ export const exerciseRouter = router({
         .from(exercises)
         .where(eq(exercises.id, input.id))
         .limit(1);
-      if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Exercise not found' });
+      if (!row || (row.authorId !== null && row.authorId !== ctx.user.id)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Exercise not found' });
+      }
       return serializeExercise(row);
     }),
 

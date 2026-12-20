@@ -2,55 +2,40 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { SOUND_WEB_URLS, type SoundId } from '../assets/v3AssetRegistry';
 
-export type { SoundId };
-
-interface SoundMeta {
-  category: 'music' | 'sfx' | 'sting';
-  defaultVolume: number;
-  loop?: boolean;
-  throttleMs?: number;
-  duck?: boolean;
-}
-
-/**
- * Exact sound metadata matching mod_05814_hasSoundAsset.js
- */
-export const SOUND_META: Record<SoundId, SoundMeta> = {
-  egg_shop: { category: 'music', defaultVolume: 0.42, loop: true },
-  tick: { category: 'sfx', defaultVolume: 0.55, throttleMs: 85 },
-  eggs_burst: { category: 'sfx', defaultVolume: 0.9 },
-  eggs_gained: { category: 'sfx', defaultVolume: 0.85 },
-  stat_card_1: { category: 'sfx', defaultVolume: 0.85 },
-  stat_card_2: { category: 'sfx', defaultVolume: 0.85 },
-  stat_card_3: { category: 'sfx', defaultVolume: 0.9 },
-  next_step: { category: 'sfx', defaultVolume: 0.7 },
-  flow_complete: { category: 'sfx', defaultVolume: 0.95 },
-  set_complete_1: { category: 'sfx', defaultVolume: 0.9 },
-  summary_rank_bump: { category: 'sfx', defaultVolume: 0.9 },
-  rest_timer_cue: { category: 'sfx', defaultVolume: 1.0 },
-  timed_exercise_complete: { category: 'sfx', defaultVolume: 0.95 },
-  level_up: { category: 'sting', defaultVolume: 1.0, duck: true },
-  workout_complete: { category: 'sting', defaultVolume: 0.85 },
-  fanfare: { category: 'sting', defaultVolume: 0.65 },
-  intro: { category: 'sting', defaultVolume: 0.85 },
-  splash: { category: 'sting', defaultVolume: 0.85 },
-  splash_short: { category: 'sting', defaultVolume: 0.75 },
-  challenge_claim: { category: 'sting', defaultVolume: 0.95 },
-  streak_bump_1: { category: 'sting', defaultVolume: 0.9 },
-  streak_bump_2: { category: 'sting', defaultVolume: 0.92 },
-  streak_bump_3: { category: 'sting', defaultVolume: 0.95 },
-  rank_wood: { category: 'sting', defaultVolume: 0.95, duck: true },
-  rank_bronze: { category: 'sting', defaultVolume: 0.95, duck: true },
-  rank_silver: { category: 'sting', defaultVolume: 0.95, duck: true },
-  rank_gold: { category: 'sting', defaultVolume: 0.95, duck: true },
-  rank_platinum: { category: 'sting', defaultVolume: 0.95, duck: true },
-  rank_diamond: { category: 'sting', defaultVolume: 1.0, duck: true },
-  rank_champion: { category: 'sting', defaultVolume: 1.0, duck: true },
-  rank_titan: { category: 'sting', defaultVolume: 1.0, duck: true },
-  rank_olympian: { category: 'sting', defaultVolume: 1.0, duck: true },
-};
+export type SoundId =
+  | 'egg_shop'
+  | 'tick'
+  | 'eggs_burst'
+  | 'eggs_gained'
+  | 'stat_card_1'
+  | 'stat_card_2'
+  | 'stat_card_3'
+  | 'next_step'
+  | 'flow_complete'
+  | 'set_complete_1'
+  | 'summary_rank_bump'
+  | 'rest_timer_cue'
+  | 'timed_exercise_complete'
+  | 'level_up'
+  | 'workout_complete'
+  | 'fanfare'
+  | 'intro'
+  | 'splash'
+  | 'splash_short'
+  | 'challenge_claim'
+  | 'streak_bump_1'
+  | 'streak_bump_2'
+  | 'streak_bump_3'
+  | 'rank_wood'
+  | 'rank_bronze'
+  | 'rank_silver'
+  | 'rank_gold'
+  | 'rank_platinum'
+  | 'rank_diamond'
+  | 'rank_champion'
+  | 'rank_titan'
+  | 'rank_olympian';
 
 interface SoundscapeStoreState {
   muted: boolean;
@@ -64,23 +49,10 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
   persist(
     (set) => ({
       muted: false,
-      musicMuted: false,
-      toggleMute: () =>
-        set((s) => {
-          const next = !s.muted;
-          if (next) stopMusicLoop();
-          return { muted: next };
-        }),
-      toggleMusicMute: () =>
-        set((s) => {
-          const next = !s.musicMuted;
-          if (next) stopMusicLoop();
-          return { musicMuted: next };
-        }),
-      setMuted: (muted) => {
-        if (muted) stopMusicLoop();
-        set({ muted });
-      },
+      musicMuted: true,
+      toggleMute: () => set((s) => ({ muted: !s.muted })),
+      toggleMusicMute: () => set((s) => ({ musicMuted: !s.musicMuted })),
+      setMuted: (muted) => set({ muted }),
     }),
     {
       name: 'apexlift-soundscape-v1',
@@ -90,135 +62,119 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
 );
 
 const lastPlayedAt: Partial<Record<SoundId, number>> = {};
-const audioCache: Partial<Record<SoundId, HTMLAudioElement>> = {};
-let activeMusicEl: HTMLAudioElement | null = null;
-let activeMusicId: SoundId | null = null;
-let duckTimeout: ReturnType<typeof setTimeout> | null = null;
+let audioCtx: AudioContext | null = null;
 
-function getWebAudioElement(id: SoundId): HTMLAudioElement | null {
-  if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof Audio === 'undefined') {
-    return null;
+function getWebAudioContext(): AudioContext | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+  if (!audioCtx) {
+    try {
+      audioCtx = new Ctor();
+    } catch {
+      return null;
+    }
   }
-  const url = SOUND_WEB_URLS[id];
-  if (!url) return null;
-
-  // For short SFX that can overlap, clone from cached template so rapid taps never cut off
-  if (!audioCache[id]) {
-    const template = new Audio(url);
-    template.preload = 'auto';
-    audioCache[id] = template;
+  if (audioCtx.state === 'suspended') {
+    void audioCtx.resume().catch(() => {});
   }
-  const meta = SOUND_META[id];
-  if (meta.loop) {
-    return audioCache[id]!;
-  }
-  const clone = audioCache[id]!.cloneNode(true) as HTMLAudioElement;
-  clone.volume = Math.min(1, Math.max(0, meta.defaultVolume));
-  return clone;
+  return audioCtx;
 }
 
-export function playSound(id: SoundId, volumeOverride?: number) {
-  const { muted } = useSoundscapeStore.getState();
-  if (muted) return;
+function playTone(
+  ctx: AudioContext,
+  freq: number,
+  durationSec: number,
+  volume: number,
+  delaySec = 0,
+  type: OscillatorType = 'sine'
+) {
+  const now = ctx.currentTime + delaySec;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.001, volume), now + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + durationSec + 0.02);
+}
 
-  const meta = SOUND_META[id];
-  if (!meta) return;
+/**
+ * Clean-room Web Audio API UI micro-tones.
+ * Zero third-party audio files or background music loops.
+ */
+export function playSound(id: SoundId, volumeOverride?: number) {
+  if (id === 'egg_shop') return;
+  const state = useSoundscapeStore.getState();
+  if (state.muted) return;
 
   const now = Date.now();
-  if (meta.throttleMs && lastPlayedAt[id] && now - lastPlayedAt[id]! < meta.throttleMs) {
+  if (id === 'tick' && lastPlayedAt.tick && now - lastPlayedAt.tick < 80) {
     return;
   }
   lastPlayedAt[id] = now;
 
-  if (Platform.OS !== 'web') {
-    return;
-  }
+  const ctx = getWebAudioContext();
+  if (!ctx) return;
+  const v = Math.min(0.22, Math.max(0.02, (volumeOverride ?? 0.5) * 0.14));
 
   try {
-    const el = getWebAudioElement(id);
-    if (!el) return;
-    el.volume = Math.min(1, Math.max(0, volumeOverride ?? meta.defaultVolume));
-
-    if (meta.duck && activeMusicEl) {
-      activeMusicEl.volume = 0.12;
-      if (duckTimeout) clearTimeout(duckTimeout);
-      duckTimeout = setTimeout(() => {
-        if (activeMusicEl && activeMusicId) {
-          activeMusicEl.volume = SOUND_META[activeMusicId].defaultVolume;
-        }
-      }, 2400);
-    }
-
-    el.currentTime = 0;
-    const promise = el.play();
-    if (promise && typeof promise.catch === 'function') {
-      promise.catch(() => {
-        // Browser autoplay policy before first user gesture — ignore silently
-      });
+    if (id === 'tick') {
+      playTone(ctx, 520, 0.04, v * 0.55, 0, 'triangle');
+    } else if (id === 'set_complete_1') {
+      playTone(ctx, 587.33, 0.11, v, 0, 'sine');
+      playTone(ctx, 880, 0.14, v * 0.85, 0.055, 'sine');
+    } else if (id === 'rest_timer_cue' || id === 'timed_exercise_complete') {
+      playTone(ctx, 740, 0.12, v, 0, 'triangle');
+      playTone(ctx, 987.77, 0.18, v, 0.11, 'triangle');
+    } else if (
+      id === 'workout_complete' ||
+      id === 'flow_complete' ||
+      id === 'challenge_claim' ||
+      id === 'fanfare' ||
+      id === 'level_up' ||
+      id.startsWith('rank_')
+    ) {
+      playTone(ctx, 523.25, 0.14, v, 0, 'sine');
+      playTone(ctx, 659.25, 0.16, v, 0.08, 'sine');
+      playTone(ctx, 783.99, 0.24, v * 0.9, 0.16, 'sine');
+    } else {
+      playTone(ctx, 440, 0.07, v * 0.65, 0, 'sine');
     }
   } catch {
-    // Graceful no-op
+    // Non-fatal in restricted autoplay contexts
   }
 }
 
-export function startMusicLoop(id: SoundId = 'egg_shop') {
-  const { muted, musicMuted } = useSoundscapeStore.getState();
-  if (muted || musicMuted || Platform.OS !== 'web') return;
-  if (activeMusicId === id && activeMusicEl && !activeMusicEl.paused) return;
+export function playRankTierSting(_tier: string) {
+  playSound('rank_gold');
+}
 
-  stopMusicLoop();
-  try {
-    const el = getWebAudioElement(id);
-    if (!el) return;
-    el.loop = true;
-    el.volume = SOUND_META[id].defaultVolume;
-    activeMusicEl = el;
-    activeMusicId = id;
-    const p = el.play();
-    if (p && typeof p.catch === 'function') {
-      p.catch(() => {});
-    }
-  } catch {
-    // Graceful no-op
-  }
+export function startMusicLoop(_id: SoundId) {
+  // Background shop music removed in clean-room athletic redesign
 }
 
 export function stopMusicLoop() {
-  if (activeMusicEl) {
-    try {
-      activeMusicEl.pause();
-      activeMusicEl.currentTime = 0;
-    } catch {
-      // ignore
-    }
-    activeMusicEl = null;
-    activeMusicId = null;
-  }
-}
-
-export function playRankTierSting(tier: string) {
-  const map: Record<string, SoundId> = {
-    Unranked: 'rank_wood',
-    Rookie: 'rank_wood',
-    Novice: 'rank_bronze',
-    Enthusiast: 'rank_bronze',
-    Intermediate: 'rank_silver',
-    Veteran: 'rank_gold',
-    Elite: 'rank_platinum',
-    Champion: 'rank_champion',
-    Titan: 'rank_titan',
-    Olympian: 'rank_olympian',
-  };
-  playSound(map[tier] ?? 'rank_gold');
+  // No-op
 }
 
 export function useSoundscape() {
   const muted = useSoundscapeStore((s) => s.muted);
+  const musicMuted = useSoundscapeStore((s) => s.musicMuted);
   const toggleMute = useSoundscapeStore((s) => s.toggleMute);
+  const toggleMusicMute = useSoundscapeStore((s) => s.toggleMusicMute);
   return {
     muted,
+    musicMuted,
     toggleMute,
-    play: playSound,
+    toggleMusicMute,
+    playSound,
     playRankTierSting,
     startMusicLoop,
     stopMusicLoop,

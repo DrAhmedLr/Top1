@@ -42,7 +42,7 @@ export function useResponsiveLayout(): ResponsiveLayout {
     const isLargeDesktop = width >= 1280;
     const gutter = isCompact ? 12 : isDesktop ? 28 : isWide ? 22 : 16;
     const cardPad = isCompact ? 12 : isDesktop ? 20 : isWide ? 18 : 15;
-    const sectionGap = isCompact ? 12 : isDesktop ? 20 : isWide ? 16 : 14;
+    const sectionGap = isCompact ? 12 : isDesktop ? 22 : isWide ? 16 : 14;
     const gridColumns: 2 | 3 | 4 = isDesktop ? 4 : isWide ? 3 : 2;
     const bodygraphHeight = Math.round(
       isDesktop ? 248 : Math.min(230, Math.max(150, (isWide ? 440 : width) * 0.44)),
@@ -61,7 +61,7 @@ export function useResponsiveLayout(): ResponsiveLayout {
       sectionGap,
       gridColumns,
       bodygraphHeight,
-      maxContentWidth: isDesktop ? 1240 : 920,
+      maxContentWidth: isDesktop ? 1120 : 880,
       insets,
       fontScale,
     };

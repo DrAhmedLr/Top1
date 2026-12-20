@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { eq, gte } from 'drizzle-orm';
+import { and, eq, gte, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   buildRankPredictionCurve,
@@ -11,13 +11,14 @@ import {
   ratingToRank,
   type RankingSex,
 } from '@apexlift/shared';
-import { exerciseRanks, exercises, rankHistory, users, workoutPosts } from '../db/schema.js';
+import { exerciseRanks, exercises, friendships, rankHistory, users, workoutPosts } from '../db/schema.js';
 import {
   getBlockedUserIds,
   isBlockedBetween,
   PUBLIC_USER_SELECT,
   safeJsonParse,
 } from '../lib/accessControl.js';
+import { localIsoWeekKey, normalizeTimeZone } from '../services/calendarService.js';
 import { protectedProcedure, publicProcedure, router } from '../trpc.js';
 
 export const rankRouter = router({
@@ -133,8 +134,23 @@ export const rankRouter = router({
     .input(z.object({ userId: z.string().optional() }).optional())
     .query(async ({ ctx, input }) => {
       const targetUserId = input?.userId ?? ctx.user.id;
-      if (targetUserId !== ctx.user.id && (await isBlockedBetween(ctx.db, ctx.user.id, targetUserId))) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'User not found' });
+      if (targetUserId !== ctx.user.id) {
+        if (await isBlockedBetween(ctx.db, ctx.user.id, targetUserId)) {
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'User not found' });
+        }
+        const [target] = await ctx.db
+          .select({ isPublicLeaderboard: users.isPublicLeaderboard })
+          .from(users)
+          .where(eq(users.id, targetUserId))
+          .limit(1);
+        const [fr] = await ctx.db
+          .select({ id: friendships.id })
+          .from(friendships)
+          .where(and(eq(friendships.userId, ctx.user.id), eq(friendships.friendId, targetUserId)))
+          .limit(1);
+        if (!target || (!target.isPublicLeaderboard && !fr)) {
+          throw new TRPCError({ code: 'FORBIDDEN', message: 'Muscle rank map is private.' });
+        }
       }
       const rows = await ctx.db
         .select()
@@ -215,27 +231,45 @@ export const rankRouter = router({
   }),
 
   getMyLeague: protectedProcedure.query(async ({ ctx }) => {
+    const nowDate = new Date();
+    const tz = normalizeTimeZone(ctx.user.timeZone);
+    const weekKey = localIsoWeekKey(nowDate, tz);
     const blockedSet = await getBlockedUserIds(ctx.db, ctx.user.id);
     const allUsers = await ctx.db.select(PUBLIC_USER_SELECT).from(users);
-    const weekAgoIso = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+    const lookbackIso = new Date(nowDate.getTime() - 10 * 24 * 3600 * 1000).toISOString();
     const recentPosts = await ctx.db
-      .select({ userId: workoutPosts.userId, xpEarned: workoutPosts.xpEarned })
+      .select({
+        userId: workoutPosts.userId,
+        xpEarned: workoutPosts.xpEarned,
+        completedAt: workoutPosts.completedAt,
+        visibility: workoutPosts.visibility,
+      })
       .from(workoutPosts)
-      .where(gte(workoutPosts.completedAt, weekAgoIso));
+      .where(and(gte(workoutPosts.completedAt, lookbackIso), ne(workoutPosts.visibility, 'private')));
 
     const weeklyXpByUser = new Map<string, number>();
     for (const p of recentPosts) {
+      if (localIsoWeekKey(new Date(p.completedAt), tz) !== weekKey) continue;
       weeklyXpByUser.set(p.userId, (weeklyXpByUser.get(p.userId) ?? 0) + p.xpEarned);
     }
 
-    const tierIdx = Math.min(
-      LEAGUE_TIERS.length - 1,
-      Math.max(0, Math.floor(ctx.user.peakAverageRating / 100))
-    );
+    const tierForUser = (rating: number) => {
+      let matched = 0;
+      for (let i = 0; i < LEAGUE_TIERS.length; i++) {
+        if (rating >= LEAGUE_TIERS[i].csrFloor) matched = i;
+      }
+      return matched;
+    };
+    const tierIdx = tierForUser(ctx.user.peakAverageRating);
     const league = LEAGUE_TIERS[tierIdx];
 
     const ranked = allUsers
-      .filter((u) => !blockedSet.has(u.id))
+      .filter(
+        (u) =>
+          !blockedSet.has(u.id) &&
+          (u.id === ctx.user.id || u.isPublicLeaderboard) &&
+          tierForUser(u.peakAverageRating) === tierIdx
+      )
       .map((u) => ({
         userId: u.id,
         username: u.username,
@@ -248,11 +282,20 @@ export const rankRouter = router({
       .sort((a, b) => b.weeklyXp - a.weeklyXp || (b.isSelf ? 1 : 0) - (a.isSelf ? 1 : 0))
       .slice(0, 50);
 
-    const promoteCount = Math.max(1, Math.round(ranked.length * league.promotePct));
-    const demoteCount = league.demotePct > 0 ? Math.max(1, Math.round(ranked.length * league.demotePct)) : 0;
+    const promoteCount =
+      league.promotePct > 0 && ranked.length > 1
+        ? Math.max(1, Math.round(ranked.length * league.promotePct))
+        : 0;
+    const demoteCount =
+      league.demotePct > 0 && ranked.length > 1
+        ? Math.max(1, Math.round(ranked.length * league.demotePct))
+        : 0;
 
     return {
       league,
+      weekKey,
+      settlementMode: 'weekly_board_preview' as const,
+      myOptIn: Boolean(ctx.user.isPublicLeaderboard),
       promoteCount,
       demoteCount,
       standings: ranked.map((row, idx) => ({
@@ -261,7 +304,7 @@ export const rankRouter = router({
         zone:
           idx < promoteCount
             ? ('promote' as const)
-            : idx >= ranked.length - demoteCount
+            : demoteCount > 0 && idx >= ranked.length - demoteCount
               ? ('demote' as const)
               : ('safe' as const),
       })),

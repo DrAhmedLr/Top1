@@ -187,4 +187,75 @@ describe('@apexlift/server TOP1% unified engine integration', () => {
     expect(post.top1Impact).not.toBeNull();
     expect(post.top1Impact!.syncedBenchmarks.length).toBe(2);
   });
+
+  it('auto-generates username, auto-joins pendingDuelCode on signup, and live-syncs duel deltas on retests', async () => {
+    const creator = authed();
+    const createdDuel = await creator.duel.create({
+      metricId: 'pushups',
+      title: 'Push-up Rematch',
+      baselineValue: 40,
+    });
+
+    const anon = appRouter.createCaller({ db });
+    const signup = await anon.auth.signUp({
+      email: 'duel-challenger@top1.fit',
+      password: 'password123',
+      displayName: 'Sam Challenger',
+      pendingDuelCode: createdDuel.code,
+      starterChallengeMetricId: 'pushups',
+      starterChallengeValue: 30,
+      benchmarkConfirmedByUser: true,
+    });
+    expect(signup.user.username.length).toBeGreaterThanOrEqual(3);
+
+    const challenger = appRouter.createCaller({
+      db,
+      authorizationHeader: `Bearer ${signup.accessToken}`,
+    });
+
+    // Challenger sees the duel in bidirectional listMine
+    const challengerDuels = await challenger.duel.listMine();
+    const joined = challengerDuels.find((d) => d.code === createdDuel.code);
+    expect(joined).toBeDefined();
+    expect(joined?.role).toBe('challenger');
+    expect(joined?.challengerBaselineValue).toBe(30);
+    expect(joined?.challengerCurrentValue).toBe(30);
+
+    // Both creator and challenger log new observations — duel deltas auto-sync
+    await creator.top1.logObservation({ metricId: 'pushups', value: 58, method: 'manual' });
+    await challenger.top1.logObservation({ metricId: 'pushups', value: 39, method: 'manual' });
+
+    const creatorView = (await creator.duel.listMine()).find((d) => d.code === createdDuel.code);
+    expect(creatorView?.role).toBe('creator');
+    expect(creatorView?.creatorCurrentValue).toBe(58);
+    expect(creatorView?.creatorDelta).toBe(18);
+    expect(creatorView?.challengerCurrentValue).toBe(39);
+    expect(creatorView?.challengerDelta).toBe(9);
+
+    const publicView = await anon.duel.getByCode({ code: createdDuel.code });
+    expect(publicView.challengerJoined).toBe(true);
+    expect(publicView.creatorCurrentValue).toBe(58);
+    expect(publicView.challengerCurrentValue).toBe(39);
+    expect(publicView.challengerDelta).toBe(9);
+  });
+
+  it('logs 3-second subjective morning check-in and returns previous working sets per exercise', async () => {
+    const caller = authed();
+    const checkin = await caller.wearable.logSubjectiveCheckIn({
+      date: '2026-12-20',
+      sleepQuality: 'great',
+      energy: 'high',
+      soreness: 'none',
+    });
+    expect(checkin.ok).toBe(true);
+    expect(checkin.readiness.hasWearableData).toBe(true);
+
+    const prev = await caller.post.getPreviousSets({
+      exerciseIds: ['ex_bench_press', 'ex_push_ups'],
+    });
+    expect(prev.ex_bench_press?.length).toBeGreaterThan(0);
+    expect(prev.ex_bench_press?.[0]?.weightKg).toBe(110);
+    expect(prev.ex_bench_press?.[0]?.reps).toBe(5);
+    expect(prev.ex_push_ups?.[0]?.reps).toBe(55);
+  });
 });

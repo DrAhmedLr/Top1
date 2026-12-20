@@ -9,6 +9,7 @@ export interface ActiveWorkoutSet {
   setType: WorkoutSetType;
   weightKg: number;
   reps: number;
+  durationSeconds?: number | null;
   rpe: number | null;
   rir: number | null;
   isCompleted: boolean;
@@ -20,6 +21,7 @@ export interface ActiveWorkoutExercise {
   exerciseName: string;
   equipment: string;
   primaryMuscles: string[];
+  trackingMode?: 'weight_reps' | 'reps_only' | 'seconds';
   maleBaseFactor?: number;
   femaleBaseFactor?: number;
   includesBodyweight?: boolean;
@@ -30,6 +32,7 @@ export interface ActiveWorkoutExercise {
 }
 
 export interface ActiveWorkoutSession {
+  clientSessionId: string;
   title: string;
   presetId: string | null;
   startedAt: number;
@@ -44,6 +47,7 @@ export interface StartPresetInput {
     exerciseName: string;
     equipment: string;
     primaryMuscles: string[];
+    trackingMode?: 'weight_reps' | 'reps_only' | 'seconds';
     maleBaseFactor?: number;
     femaleBaseFactor?: number;
     includesBodyweight?: boolean;
@@ -53,6 +57,7 @@ export interface StartPresetInput {
     targetSets: Array<{
       weightKg: number;
       reps: number;
+      durationSeconds?: number | null;
       setType?: WorkoutSetType;
     }>;
   }>;
@@ -112,6 +117,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       startEmpty: (title = 'Freestyle Workout') =>
         set({
           session: {
+            clientSessionId: uid('cses'),
             title,
             presetId: null,
             startedAt: Date.now(),
@@ -124,6 +130,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       startFromPreset: (preset) =>
         set({
           session: {
+            clientSessionId: uid('cses'),
             title: preset.name,
             presetId: preset.id ?? null,
             startedAt: Date.now(),
@@ -133,6 +140,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
               exerciseName: ex.exerciseName,
               equipment: ex.equipment,
               primaryMuscles: ex.primaryMuscles,
+              trackingMode: ex.trackingMode,
               maleBaseFactor: ex.maleBaseFactor,
               femaleBaseFactor: ex.femaleBaseFactor,
               includesBodyweight: ex.includesBodyweight,
@@ -147,6 +155,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
                 setType: s.setType ?? 'normal',
                 weightKg: s.weightKg,
                 reps: s.reps,
+                durationSeconds: s.durationSeconds ?? null,
                 rpe: null,
                 rir: null,
                 isCompleted: false,
@@ -163,6 +172,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       addExercise: (ex) =>
         set((s) => {
           const base = s.session ?? {
+            clientSessionId: uid('cses'),
             title: 'Freestyle Workout',
             presetId: null,
             startedAt: Date.now(),

@@ -1,8 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
-import { formatWeight } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
 import {
   AppButton,
@@ -15,38 +13,21 @@ import {
 } from '../../components/ui';
 import { useLocale } from '../../i18n/LocaleProvider';
 import type { MainStackParamList } from '../../navigation/types';
-import { useAuthStore } from '../../stores/authStore';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
-
-const DISCOMFORT_AREAS = [
-  { id: 'shoulder', label: 'Shoulder' },
-  { id: 'lower_back', label: 'Lower Back' },
-  { id: 'knee', label: 'Knee' },
-  { id: 'elbow_wrist', label: 'Elbow / Wrist' },
-  { id: 'hip', label: 'Hip' },
-] as const;
-
-const PRESETS = [
-  { id: 'gym', label: 'Full Gym' },
-  { id: 'at_home', label: 'At Home' },
-  { id: 'dumbbells_only', label: 'Dumbbells' },
-  { id: 'bodyweight', label: 'Bodyweight' },
-  { id: 'travel', label: 'Travel' },
-  { id: 'cardio', label: 'Cardio' },
-] as const;
+import { workspaceEquipmentToGeneratorList } from '../../utils/tierPresentation';
 
 const SPLITS = [
-  { id: 'push', label: 'Push' },
-  { id: 'pull', label: 'Pull' },
-  { id: 'legs', label: 'Legs' },
-  { id: 'upper', label: 'Upper' },
-  { id: 'lower', label: 'Lower' },
-  { id: 'full_body', label: 'Full Body' },
-] as const;
+  { id: 'push' as const, label: ['Push', 'Poussée', 'دفع'] as [string, string, string] },
+  { id: 'pull' as const, label: ['Pull', 'Tirage', 'سحب'] as [string, string, string] },
+  { id: 'legs' as const, label: ['Legs', 'Jambes', 'أرجل'] as [string, string, string] },
+  { id: 'upper' as const, label: ['Upper', 'Haut du corps', 'علوي'] as [string, string, string] },
+  { id: 'lower' as const, label: ['Lower', 'Bas du corps', 'سفلي'] as [string, string, string] },
+  { id: 'full_body' as const, label: ['Full Body', 'Complet', 'كامل الجسم'] as [string, string, string] },
+];
 
-const DURATIONS = [20, 30, 45, 60, 75];
+const DURATIONS = [20, 35, 45, 60];
 const EQUIPMENT_CHOICES = ['Barbell', 'Dumbbell', 'Cable', 'Machine', 'Bodyweight'];
 
 export function WorkoutGeneratorScreen() {
@@ -57,31 +38,36 @@ export function WorkoutGeneratorScreen() {
   const route = useRoute<RouteProp<MainStackParamList, 'WorkoutGenerator'>>();
   const { showAlert } = useAppAlert();
   const utils = trpc.useUtils();
-
-  const user = useAuthStore((s) => s.user);
-  const unit = user?.unitWeight ?? 'lbs';
   const startFromPreset = useWorkoutStore((s) => s.startFromPreset);
 
-  const [mode, setMode] = useState<'smart_next' | 'target_muscles' | 'preset'>(
-    route.params?.initialMode ?? 'smart_next'
-  );
-  const [preset, setPreset] = useState<(typeof PRESETS)[number]['id']>(
-    route.params?.initialPreset ?? 'gym'
+  const overviewQuery = trpc.top1.getOverview.useQuery();
+
+  const [mode, setMode] = useState<'smart_next' | 'target_muscles'>(
+    route.params?.initialMode === 'target_muscles' ? 'target_muscles' : 'smart_next'
   );
   const [split, setSplit] = useState<(typeof SPLITS)[number]['id']>('push');
   const [durationMin, setDurationMin] = useState(45);
   const [intensity, setIntensity] = useState<'strength' | 'hypertrophy' | 'endurance'>(
     route.params?.initialIntensity ?? 'hypertrophy'
   );
-  const [equipment, setEquipment] = useState<string[]>(EQUIPMENT_CHOICES);
-  const [discomfort, setDiscomfort] = useState<'none' | 'mild' | 'concerning'>('none');
-  const [discomfortArea, setDiscomfortArea] = useState<string>('shoulder');
+  const [equipment, setEquipment] = useState<string[]>(['Barbell', 'Dumbbell', 'Bodyweight']);
+  const [hydratedGear, setHydratedGear] = useState(false);
+
+  // Respect user's saved onboarding/profile gear instead of resetting to all 5 tools!
+  useEffect(() => {
+    if (hydratedGear || !overviewQuery.data?.savedEquipment) return;
+    setEquipment(workspaceEquipmentToGeneratorList(overviewQuery.data.savedEquipment));
+    setHydratedGear(true);
+  }, [hydratedGear, overviewQuery.data?.savedEquipment]);
 
   const genMutation = trpc.workoutGeneration.generateWorkout.useMutation();
   const savePreset = trpc.preset.create.useMutation({
     onSuccess: () => {
       void utils.preset.list.invalidate();
-      showAlert({ title: 'Saved as Preset', message: 'You can launch this session anytime from Workouts.' });
+      showAlert({
+        title: l('Saved to Routines', 'Enregistré dans tes routines', 'تم الحفظ في برامجك'),
+        message: l('Ready to launch anytime from Train.', 'Disponible à tout moment dans Entraîner.', 'جاهز للبدء في أي وقت.'),
+      });
     },
   });
 
@@ -100,97 +86,53 @@ export function WorkoutGeneratorScreen() {
   return (
     <ScreenContainer scroll>
       <StackHeader
-        title={l('TOP1% Adaptive Generator', 'Générateur adaptatif TOP1%', 'مولد التمارين التكيّفي')}
+        title={l('Build a Session', 'Composer une séance', 'توليد جلسة')}
         subtitle={l(
-          'Recovery-aware, goal-protecting, strictly time-budgeted sessions',
-          'Séances adaptées à votre récupération, objectifs et temps exact',
-          'جلسات ذكية تراعي التعافي وحماية الأهداف والوقت المتاح'
+          'Uses your saved gear and recovery state',
+          'Adaptée à ton matériel et ta récupération',
+          'مخصصة لمعداتك وحالة تعافيك'
         )}
       />
 
       <AppCard style={{ gap: 14 }}>
-        <View style={{ gap: 6 }}>
-          <AppText size="sm" weight="bold" tone="sub">
-            {l('GENERATION MODE', 'MODE DE GÉNÉRATION', 'وضع التوليد')}
-          </AppText>
-          <SegmentedControl
-            value={mode}
-            onChange={setMode}
-            options={[
-              { label: l('Smart Next', 'Auto-Physio', 'تلقائي ذكي'), value: 'smart_next' },
-              { label: l('Target Split', 'Split ciblé', 'تقسيم محدد'), value: 'target_muscles' },
-              { label: l('Preset', 'Préréglage', 'قالب جاهز'), value: 'preset' },
-            ]}
-          />
-        </View>
-
-        {mode === 'preset' ? (
-          <View style={{ gap: 6 }}>
-            <AppText size="sm" weight="bold" tone="sub">
-              ENVIRONMENT PRESET
-            </AppText>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {PRESETS.map((p) => {
-                const active = preset === p.id;
-                return (
-                  <Pressable
-                    key={p.id}
-                    onPress={() => setPreset(p.id)}
-                    style={{
-                      paddingHorizontal: 13,
-                      paddingVertical: 8,
-                      borderRadius: RADII.pill,
-                      backgroundColor: active ? hexToRgba(c.constant, 0.2) : c.thirdBg,
-                      borderWidth: 1,
-                      borderColor: active ? c.constant : 'transparent',
-                    }}
-                  >
-                    <AppText size="sm" weight="bold" tone={active ? 'constant' : 'default'}>
-                      {p.label}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        ) : null}
+        <SegmentedControl
+          value={mode}
+          onChange={setMode}
+          options={[
+            { label: l('Smart Next', 'Automatique', 'تلقائي'), value: 'smart_next' },
+            { label: l('Target Split', 'Split ciblé', 'عضلات محددة'), value: 'target_muscles' },
+          ]}
+        />
 
         {mode === 'target_muscles' ? (
-          <View style={{ gap: 6 }}>
-            <AppText size="sm" weight="bold" tone="sub">
-              TARGET SPLIT
-            </AppText>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {SPLITS.map((s) => {
-                const active = split === s.id;
-                return (
-                  <Pressable
-                    key={s.id}
-                    onPress={() => setSplit(s.id)}
-                    style={{
-                      paddingHorizontal: 14,
-                      paddingVertical: 8,
-                      borderRadius: RADII.pill,
-                      backgroundColor: active ? hexToRgba(c.constant, 0.2) : c.thirdBg,
-                      borderWidth: 1,
-                      borderColor: active ? c.constant : 'transparent',
-                    }}
-                  >
-                    <AppText size="sm" weight="bold" tone={active ? 'constant' : 'default'}>
-                      {s.label}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {SPLITS.map((s) => {
+              const active = split === s.id;
+              return (
+                <Pressable
+                  key={s.id}
+                  onPress={() => setSplit(s.id)}
+                  style={{
+                    paddingHorizontal: 13,
+                    paddingVertical: 8,
+                    borderRadius: RADII.pill,
+                    backgroundColor: active ? c.constant : c.thirdBg,
+                  }}
+                >
+                  <AppText size="xsm" weight="bold" tone={active ? 'constantT' : 'sub'}>
+                    {l(...s.label)}
+                  </AppText>
+                </Pressable>
+              );
+            })}
           </View>
         ) : null}
 
         <View style={{ gap: 6 }}>
-          <AppText size="sm" weight="bold" tone="sub">
-            STRICT TIME BUDGET (MIN)
+          <AppText size="xxsm" weight="bold" tone="sub">
+            {l('TIME AVAILABLE', 'TEMPS DISPONIBLE', 'الوقت المتاح')}
           </AppText>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
             {DURATIONS.map((d) => {
               const active = durationMin === d;
               return (
@@ -216,107 +158,53 @@ export function WorkoutGeneratorScreen() {
           </View>
         </View>
 
-        <View style={{ gap: 6 }}>
-          <AppText size="sm" weight="bold" tone="sub">
-            TRAINING STYLE
-          </AppText>
-          <SegmentedControl
-            value={intensity}
-            onChange={setIntensity}
-            options={[
-              { label: 'Strength', value: 'strength' },
-              { label: 'Hypertrophy', value: 'hypertrophy' },
-              { label: 'Endurance', value: 'endurance' },
-            ]}
-          />
-        </View>
+        <SegmentedControl
+          value={intensity}
+          onChange={setIntensity}
+          options={[
+            { label: l('Strength', 'Force', 'قوة'), value: 'strength' },
+            { label: l('Muscle', 'Muscle', 'تضخيم'), value: 'hypertrophy' },
+            { label: l('Endurance', 'Endurance', 'تحمل'), value: 'endurance' },
+          ]}
+        />
 
         <View style={{ gap: 6 }}>
-          <AppText size="sm" weight="bold" tone="sub">
-            JOINT CHECK-IN (SAFETY GUARDRAIL)
+          <AppText size="xxsm" weight="bold" tone="sub">
+            {l('EQUIPMENT', 'MATÉRIEL', 'المعدات')}
           </AppText>
-          <SegmentedControl
-            value={discomfort}
-            onChange={setDiscomfort}
-            options={[
-              { label: 'All Clear', value: 'none' },
-              { label: 'Mild Soreness', value: 'mild' },
-              { label: 'Sharp Pain', value: 'concerning' },
-            ]}
-          />
-          {discomfort !== 'none' ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-              {DISCOMFORT_AREAS.map((area) => {
-                const active = discomfortArea === area.id;
-                return (
-                  <Pressable
-                    key={area.id}
-                    onPress={() => setDiscomfortArea(area.id)}
-                    style={{
-                      paddingHorizontal: 11,
-                      paddingVertical: 6,
-                      borderRadius: RADII.pill,
-                      backgroundColor: active ? hexToRgba(c.warning, 0.2) : c.thirdBg,
-                      borderWidth: 1,
-                      borderColor: active ? c.warning : 'transparent',
-                    }}
-                  >
-                    <AppText size="xxsm" weight="bold" style={{ color: active ? c.warning : c.subText }}>
-                      {area.label}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-        </View>
-
-        {mode !== 'preset' ? (
-          <View style={{ gap: 6 }}>
-            <AppText size="sm" weight="bold" tone="sub">
-              AVAILABLE EQUIPMENT
-            </AppText>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {EQUIPMENT_CHOICES.map((eq) => {
-                const active = equipment.includes(eq);
-                return (
-                  <Pressable
-                    key={eq}
-                    onPress={() => toggleEq(eq)}
-                    style={{
-                      paddingHorizontal: 12,
-                      paddingVertical: 7,
-                      borderRadius: RADII.pill,
-                      backgroundColor: active ? hexToRgba(c.check, 0.18) : c.thirdBg,
-                      borderWidth: 1,
-                      borderColor: active ? c.check : 'transparent',
-                    }}
-                  >
-                    <AppText size="xsm" weight="bold" tone={active ? 'check' : 'sub'}>
-                      {eq}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {EQUIPMENT_CHOICES.map((eq) => {
+              const active = equipment.includes(eq);
+              return (
+                <Pressable
+                  key={eq}
+                  onPress={() => toggleEq(eq)}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: RADII.pill,
+                    backgroundColor: active ? hexToRgba(c.check, 0.18) : c.thirdBg,
+                  }}
+                >
+                  <AppText size="xsm" weight="bold" tone={active ? 'check' : 'sub'}>
+                    {eq}
+                  </AppText>
+                </Pressable>
+              );
+            })}
           </View>
-        ) : null}
+        </View>
 
         <AppButton
-          label={l('Generate Recovery-Aware Session', 'Générer la séance adaptative', 'توليد جلسة ذكية')}
+          title={l('Generate Session', 'Générer la séance', 'توليد الجلسة')}
           loading={genMutation.isPending}
           onPress={() =>
             genMutation.mutate({
               mode,
-              preset: mode === 'preset' ? preset : undefined,
               split: mode === 'target_muscles' ? split : undefined,
               durationMin,
               intensity,
-              equipment: mode === 'preset' ? undefined : equipment,
-              discomfort:
-                discomfort !== 'none'
-                  ? { severity: discomfort, area: discomfortArea }
-                  : undefined,
+              equipment,
             })
           }
           fullWidth
@@ -324,108 +212,49 @@ export function WorkoutGeneratorScreen() {
       </AppCard>
 
       {generated ? (
-        <AppCard
-          glowColor={generated.status === 'rest_recommended' ? c.danger : c.constant}
-          style={{ gap: 12 }}
-        >
-          <View style={{ gap: 4 }}>
+        <AppCard glowColor={c.constant} style={{ gap: 12 }}>
+          <View>
             <AppText size="lg" weight="black">
               {generated.title}
             </AppText>
             {generated.status === 'generated' ? (
-              <AppText size="xsm" tone="constant" weight="bold">
-                {generated.timeBreakdown.totalMinutes}m total (Warmup {generated.timeBreakdown.warmupMinutes}m • Work/Rest {generated.timeBreakdown.workAndRestMinutes}m • Cooldown {generated.timeBreakdown.cooldownMinutes}m) • {generated.totalSets} sets
-              </AppText>
-            ) : null}
-            {generated.targetMuscles.length > 0 ? (
               <AppText size="xsm" tone="sub">
-                Muscles: {generated.targetMuscles.join(', ')}
+                {generated.timeBreakdown.totalMinutes} min · {generated.totalSets} {l('sets', 'séries', 'مجموعات')}
               </AppText>
             ) : null}
           </View>
 
-          {generated.safetyGuidance ? (
+          {generated.exercises.map((ex, i) => (
             <View
+              key={`${ex.exerciseId}_${i}`}
               style={{
                 padding: 10,
                 borderRadius: RADII.input,
-                backgroundColor: hexToRgba(c.danger, 0.16),
-                borderWidth: 1,
-                borderColor: hexToRgba(c.danger, 0.45),
-                flexDirection: 'row',
-                gap: 8,
-              }}
-            >
-              <Ionicons name="shield-outline" size={18} color={c.danger} />
-              <AppText size="xsm" style={{ flex: 1 }}>
-                {generated.safetyGuidance}
-              </AppText>
-            </View>
-          ) : null}
-
-          {generated.warnings.map((w, i) => (
-            <AppText key={`w_${i}`} size="xsm" style={{ color: c.warning }}>
-              ⚠ {w}
-            </AppText>
-          ))}
-
-          {generated.scientificRationale.map((r, i) => (
-            <AppText key={`r_${i}`} size="xsm" tone="sub">
-              • {r}
-            </AppText>
-          ))}
-
-          {generated.exercises.map((ex, idx) => (
-            <View
-              key={`${ex.exerciseId}_${idx}`}
-              style={{
-                padding: 11,
-                borderRadius: RADII.input,
                 backgroundColor: c.thirdBg,
-                gap: 4,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
               }}
             >
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <AppText size="sm" weight="black" style={{ flex: 1 }}>
-                  {idx + 1}. {ex.exerciseName}
+              <View style={{ flex: 1 }}>
+                <AppText size="sm" weight="bold">
+                  {ex.exerciseName}
                 </AppText>
-                <AppText size="xsm" weight="bold" tone="constant">
-                  {ex.sets.length} × {ex.sets[0]?.reps}
-                  {ex.suggestedLoadKg ? ` @ ${formatWeight(ex.suggestedLoadKg, unit)}` : ''}
+                <AppText size="xxsm" tone="sub">
+                  {ex.equipment}
+                  {ex.suggestedLoadKg ? ` • ${ex.suggestedLoadKg} kg` : ''}
                 </AppText>
               </View>
-              <AppText size="xxsm" tone="sub">
-                {ex.whyChosen} • {ex.effortCue} • ~{ex.estimatedMinutes}m
+              <AppText size="sm" weight="black" tone="constant">
+                {ex.sets.length} × {ex.sets[0]?.reps ?? 10}
               </AppText>
-              {ex.substitutes.length > 0 ? (
-                <AppText size="xxsm" tone="sub">
-                  Subs: {ex.substitutes.slice(0, 2).map((s) => s.name).join(' / ')}
-                </AppText>
-              ) : null}
             </View>
           ))}
 
-          {generated.exercises.length > 0 ? (
+          {generated.status === 'generated' && generated.exercises.length > 0 ? (
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <AppButton
-                label="Save Preset"
-                variant="secondary"
-                loading={savePreset.isPending}
-                onPress={() =>
-                  savePreset.mutate({
-                    name: generated.title,
-                    description: 'Generated by TOP1% Adaptive Engine',
-                    exercises: generated.exercises.map((ex) => ({
-                      exerciseId: ex.exerciseId,
-                      restSeconds: ex.restSeconds,
-                      targetSets: ex.sets,
-                    })),
-                  })
-                }
-                style={{ flex: 1 }}
-              />
-              <AppButton
-                label="Start Live Workout"
+                title={l('Start Now', 'Lancer', 'ابدأ الآن')}
                 onPress={() => {
                   startFromPreset({
                     name: generated.title,
@@ -440,7 +269,23 @@ export function WorkoutGeneratorScreen() {
                   });
                   navigation.goBack();
                 }}
-                style={{ flex: 1.3 }}
+                style={{ flex: 1 }}
+              />
+              <AppButton
+                title={l('Save Routine', 'Sauvegarder', 'حفظ كبرنامج')}
+                variant="secondary"
+                loading={savePreset.isPending}
+                onPress={() =>
+                  savePreset.mutate({
+                    name: generated.title,
+                    exercises: generated.exercises.map((ex) => ({
+                      exerciseId: ex.exerciseId,
+                      restSeconds: ex.restSeconds,
+                      targetSets: ex.sets,
+                    })),
+                  })
+                }
+                style={{ flex: 1 }}
               />
             </View>
           ) : null}

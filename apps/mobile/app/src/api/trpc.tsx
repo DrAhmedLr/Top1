@@ -24,8 +24,11 @@ export function getApiBaseUrl(): string {
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
     return window.location.origin.replace(/\/$/, '');
   }
-  if (Platform.OS === 'android') return 'http://10.0.2.2:4000';
-  return 'http://localhost:4000';
+  if (typeof __DEV__ !== 'undefined' && __DEV__) {
+    if (Platform.OS === 'android') return 'http://10.0.2.2:4000';
+    return 'http://localhost:4000';
+  }
+  return 'https://top1.fit';
 }
 
 const rawRefreshClient = createTRPCClient<AppRouter>({

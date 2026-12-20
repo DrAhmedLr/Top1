@@ -12,11 +12,13 @@ import {
   StackHeader,
   useAppAlert,
 } from '../../components/ui';
+import { useLocale } from '../../i18n/LocaleProvider';
+import type { MainStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../stores/authStore';
 import { useWorkoutStore } from '../../stores/workoutStore';
-import type { MainStackParamList } from '../../navigation/types';
 
 export function PresetDetailScreen() {
+  const { l } = useLocale();
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const route = useRoute<RouteProp<MainStackParamList, 'PresetDetail'>>();
   const { presetId } = route.params;
@@ -24,14 +26,17 @@ export function PresetDetailScreen() {
   const utils = trpc.useUtils();
 
   const user = useAuthStore((s) => s.user);
-  const unit = user?.unitWeight ?? 'lbs';
+  const unit = user?.unitWeight ?? 'kg';
   const startFromPreset = useWorkoutStore((s) => s.startFromPreset);
 
   const presetQuery = trpc.preset.getById.useQuery({ id: presetId });
   const copyMutation = trpc.preset.copyFromUser.useMutation({
     onSuccess: () => {
-      utils.preset.list.invalidate();
-      showAlert({ title: 'Template Saved', message: 'A copy was added to your Workouts library.' });
+      void utils.preset.list.invalidate();
+      showAlert({
+        title: l('Duplicated', 'Dupliqué', 'تم النسخ'),
+        message: l('Added a copy to your routines.', 'Copie ajoutée à tes routines.', 'تمت إضافة نسخة إلى برامجك.'),
+      });
     },
   });
 
@@ -40,8 +45,8 @@ export function PresetDetailScreen() {
   return (
     <ScreenContainer scroll>
       <StackHeader
-        title={preset?.name ?? 'Workout Preset'}
-        subtitle={preset ? `${preset.exercises.length} exercises` : undefined}
+        title={preset?.name ?? l('Routine', 'Routine', 'برنامج')}
+        subtitle={preset ? `${preset.exercises.length} ${l('exercises', 'exercices', 'تمارين')}` : undefined}
       />
 
       {preset ? (
@@ -56,7 +61,7 @@ export function PresetDetailScreen() {
 
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <AppButton
-              label="Start This Workout"
+              title={l('Start Routine', 'Lancer', 'ابدأ التمرين')}
               onPress={() => {
                 startFromPreset(preset);
                 navigation.goBack();
@@ -64,7 +69,7 @@ export function PresetDetailScreen() {
               style={{ flex: 1.5 }}
             />
             <AppButton
-              label="Duplicate"
+              title={l('Duplicate', 'Dupliquer', 'نسخ')}
               variant="secondary"
               loading={copyMutation.isPending}
               onPress={() => copyMutation.mutate({ presetId: preset.id })}
@@ -79,11 +84,11 @@ export function PresetDetailScreen() {
                   {idx + 1}. {ex.exerciseName}
                 </AppText>
                 <AppText size="xsm" tone="sub">
-                  {ex.equipment} • {ex.primaryMuscles.join(', ')} • Rest {ex.restSeconds}s
+                  {ex.equipment} · {ex.primaryMuscles.join(', ')} · {l('Rest', 'Repos', 'راحة')} {ex.restSeconds}s
                 </AppText>
                 {ex.targetSets.map((s, si) => (
                   <AppText key={si} size="sm" tone="sub">
-                    Set {si + 1}: {formatWeight(s.weightKg, unit)} × {s.reps} reps
+                    {l('Set', 'Série', 'مج')} {si + 1}: {formatWeight(s.weightKg, unit)} × {s.reps}
                   </AppText>
                 ))}
               </AppCard>

@@ -12,12 +12,14 @@ import {
   StackHeader,
   useAppAlert,
 } from '../../components/ui';
+import { useLocale } from '../../i18n/LocaleProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
 
 export function NewExerciseScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
+  const { l } = useLocale();
   const navigation = useNavigation();
   const { showAlert } = useAppAlert();
   const utils = trpc.useUtils();
@@ -29,11 +31,11 @@ export function NewExerciseScreen() {
 
   const createMutation = trpc.exercise.create.useMutation({
     onSuccess: () => {
-      utils.exercise.list.invalidate();
+      void utils.exercise.list.invalidate();
       navigation.goBack();
     },
     onError: (err) => {
-      showAlert({ title: 'Could not create exercise', message: err.message });
+      showAlert({ title: l('Error', 'Erreur', 'خطأ'), message: err.message });
     },
   });
 
@@ -49,19 +51,22 @@ export function NewExerciseScreen() {
 
   return (
     <ScreenContainer scroll>
-      <StackHeader title="Create Custom Exercise" subtitle="Available in all workouts & templates" />
+      <StackHeader
+        title={l('New Exercise', 'Nouvel exercice', 'تمرين جديد')}
+        subtitle={l('Private to your library', 'Disponible dans toutes tes séances', 'متاح في جميع تمارينك')}
+      />
 
       <AppCard style={{ gap: 14 }}>
         <AppInput
-          label="Exercise Name"
-          placeholder="e.g. Deficit Pendlay Row"
+          label={l('Name', 'Nom', 'الاسم')}
+          placeholder={l('e.g. Deficit Pendlay Row', 'ex. Rowing Pendlay', 'مثال: سحب بار')}
           value={name}
           onChangeText={setName}
         />
 
         <View style={{ gap: 6 }}>
-          <AppText size="sm" weight="medium" tone="sub">
-            Equipment
+          <AppText size="xsm" weight="bold" tone="sub">
+            {l('EQUIPMENT', 'MATÉRIEL', 'المعدات')}
           </AppText>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
             {EQUIPMENT_TYPES.map((eq) => {
@@ -89,8 +94,8 @@ export function NewExerciseScreen() {
         </View>
 
         <View style={{ gap: 6 }}>
-          <AppText size="sm" weight="medium" tone="sub">
-            Primary Muscles ({selectedMuscles.length})
+          <AppText size="xsm" weight="bold" tone="sub">
+            {l('PRIMARY MUSCLES', 'MUSCLES PRINCIPAUX', 'العضلات الأساسية')} ({selectedMuscles.length})
           </AppText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {RANKED_MUSCLE_GROUPS.map((m) => {
@@ -118,8 +123,7 @@ export function NewExerciseScreen() {
         </View>
 
         <AppInput
-          label="Form Cues / Notes"
-          placeholder="Optional setup or execution cues"
+          label={l('Cues / Notes', 'Notes', 'ملاحظات')}
           multiline
           value={instructions}
           onChangeText={setInstructions}
@@ -127,11 +131,14 @@ export function NewExerciseScreen() {
       </AppCard>
 
       <AppButton
-        label="Save Custom Exercise"
+        title={l('Save Exercise', 'Enregistrer', 'حفظ التمرين')}
         loading={createMutation.isPending}
         onPress={() => {
           if (name.trim().length < 2) {
-            showAlert({ title: 'Name required', message: 'Enter at least 2 characters.' });
+            showAlert({
+              title: l('Name required', 'Nom requis', 'الاسم مطلوب'),
+              message: l('Enter at least 2 characters.', 'Au moins 2 caractères.', 'أدخل حرفين على الأقل.'),
+            });
             return;
           }
           createMutation.mutate({

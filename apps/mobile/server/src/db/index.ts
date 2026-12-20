@@ -36,6 +36,17 @@ const DDL_STATEMENTS = [
     last_workout_at TEXT,
     peak_average_rank TEXT NOT NULL DEFAULT 'Unranked',
     peak_average_rating INTEGER NOT NULL DEFAULT 0,
+    overall_top_percent REAL,
+    overall_tier_label TEXT NOT NULL DEFAULT 'Unranked',
+    scientific_model_score REAL,
+    time_zone TEXT NOT NULL DEFAULT 'UTC',
+    is_public_leaderboard INTEGER NOT NULL DEFAULT 0,
+    public_profile_enabled INTEGER NOT NULL DEFAULT 0,
+    public_profile_token TEXT,
+    public_profile_fields_json TEXT NOT NULL DEFAULT '{"showStanding":true,"showCoverage":true,"showStreak":false}',
+    onboarding_variant TEXT NOT NULL DEFAULT 'challenge_first_v1',
+    focus_muscles_json TEXT NOT NULL DEFAULT '[]',
+    analytics_consent INTEGER NOT NULL DEFAULT 0,
     total_workouts INTEGER NOT NULL DEFAULT 0,
     total_volume_kg REAL NOT NULL DEFAULT 0,
     equipped_title_id TEXT NOT NULL DEFAULT '',
@@ -68,7 +79,7 @@ const DDL_STATEMENTS = [
   );`,
   `CREATE TABLE IF NOT EXISTS exercises (
     id TEXT PRIMARY KEY,
-    author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    author_id TEXT REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     equipment TEXT NOT NULL,
     input_type TEXT NOT NULL DEFAULT 'weight_reps',
@@ -94,7 +105,7 @@ const DDL_STATEMENTS = [
     folder_id TEXT REFERENCES workout_folders(id) ON DELETE SET NULL,
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
-    is_public INTEGER NOT NULL DEFAULT 1,
+    is_public INTEGER NOT NULL DEFAULT 0,
     downloads_count INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
@@ -120,7 +131,9 @@ const DDL_STATEMENTS = [
     duration_seconds INTEGER NOT NULL DEFAULT 0,
     total_volume_kg REAL NOT NULL DEFAULT 0,
     total_sets INTEGER NOT NULL DEFAULT 0,
-    visibility TEXT NOT NULL DEFAULT 'public',
+    visibility TEXT NOT NULL DEFAULT 'private',
+    client_session_id TEXT,
+    cached_result_json TEXT,
     media_urls_json TEXT NOT NULL DEFAULT '[]',
     muscle_heatmap_json TEXT NOT NULL DEFAULT '{}',
     xp_earned INTEGER NOT NULL DEFAULT 100,
@@ -185,7 +198,7 @@ const DDL_STATEMENTS = [
   );`,
   `CREATE TABLE IF NOT EXISTS foods (
     id TEXT PRIMARY KEY,
-    author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    author_id TEXT REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     brand TEXT NOT NULL DEFAULT '',
     barcode TEXT,
@@ -347,6 +360,7 @@ const DDL_STATEMENTS = [
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     quest_id TEXT NOT NULL REFERENCES quests(id) ON DELETE CASCADE,
     progress INTEGER NOT NULL DEFAULT 0,
+    period_key TEXT NOT NULL DEFAULT 'legacy',
     claimed_at TEXT,
     updated_at TEXT NOT NULL
   );`,
@@ -415,6 +429,9 @@ const DDL_STATEMENTS = [
     age_at_measurement INTEGER,
     body_weight_kg REAL,
     cleared INTEGER NOT NULL DEFAULT 0,
+    post_id TEXT,
+    local_date TEXT,
+    entry_kind TEXT NOT NULL DEFAULT 'test',
     source TEXT NOT NULL DEFAULT 'manual'
   );`,
   `CREATE TABLE IF NOT EXISTS personal_workspaces (
@@ -501,14 +518,155 @@ const DDL_STATEMENTS = [
     created_at TEXT NOT NULL,
     UNIQUE(request_id, user_id)
   );`,
+  `CREATE TABLE IF NOT EXISTS schema_migrations (
+    version TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS public_duels (
+    id TEXT PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    creator_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    metric_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    creator_baseline_value REAL NOT NULL,
+    creator_current_value REAL NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'reps',
+    shared_fields_json TEXT NOT NULL DEFAULT '{"showName":true,"showBaseline":true,"showDelta":true}',
+    challenger_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    challenger_display_name TEXT,
+    challenger_baseline_value REAL,
+    challenger_current_value REAL,
+    revoked_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS app_funnel_events (
+    id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL UNIQUE,
+    anon_id TEXT NOT NULL,
+    variant TEXT NOT NULL DEFAULT 'challenge_first_v1',
+    step TEXT NOT NULL,
+    client_surface TEXT NOT NULL DEFAULT 'expo_web',
+    is_returning INTEGER NOT NULL DEFAULT 0,
+    local_date TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS cron_job_runs (
+    id TEXT PRIMARY KEY,
+    job_name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    ran_at TEXT NOT NULL
+  );`,
 ];
 
-const SAFE_ALTER_STATEMENTS = [
+const MIGRATION_002_COLUMNS = [
   `ALTER TABLE users ADD COLUMN overall_top_percent REAL;`,
   `ALTER TABLE users ADD COLUMN overall_tier_label TEXT NOT NULL DEFAULT 'Unranked';`,
   `ALTER TABLE users ADD COLUMN scientific_model_score REAL;`,
   `ALTER TABLE users ADD COLUMN time_zone TEXT NOT NULL DEFAULT 'UTC';`,
+  `ALTER TABLE users ADD COLUMN is_public_leaderboard INTEGER NOT NULL DEFAULT 0;`,
+  `ALTER TABLE users ADD COLUMN public_profile_enabled INTEGER NOT NULL DEFAULT 0;`,
+  `ALTER TABLE users ADD COLUMN public_profile_token TEXT;`,
+  `ALTER TABLE users ADD COLUMN public_profile_fields_json TEXT NOT NULL DEFAULT '{"showStanding":true,"showCoverage":true,"showStreak":false}';`,
+  `ALTER TABLE users ADD COLUMN onboarding_variant TEXT NOT NULL DEFAULT 'challenge_first_v1';`,
+  `ALTER TABLE users ADD COLUMN focus_muscles_json TEXT NOT NULL DEFAULT '[]';`,
+  `ALTER TABLE users ADD COLUMN analytics_consent INTEGER NOT NULL DEFAULT 0;`,
+  `ALTER TABLE workout_posts ADD COLUMN client_session_id TEXT;`,
+  `ALTER TABLE workout_posts ADD COLUMN cached_result_json TEXT;`,
+  `ALTER TABLE metric_observations ADD COLUMN post_id TEXT;`,
+  `ALTER TABLE metric_observations ADD COLUMN local_date TEXT;`,
+  `ALTER TABLE metric_observations ADD COLUMN entry_kind TEXT NOT NULL DEFAULT 'test';`,
+  `ALTER TABLE user_quests ADD COLUMN period_key TEXT NOT NULL DEFAULT 'legacy';`,
 ];
+
+const MIGRATION_003_INDEXES = [
+  `CREATE INDEX IF NOT EXISTS idx_workout_posts_user_completed ON workout_posts(user_id, completed_at DESC, id DESC);`,
+  `CREATE INDEX IF NOT EXISTS idx_workout_posts_vis_completed ON workout_posts(visibility, completed_at DESC);`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_workout_posts_client_session ON workout_posts(user_id, client_session_id) WHERE client_session_id IS NOT NULL;`,
+  `CREATE INDEX IF NOT EXISTS idx_workout_exercise_logs_post ON workout_exercise_logs(post_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_workout_sets_log ON workout_sets(exercise_log_id);`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_exercise_ranks_user_ex ON exercise_ranks(user_id, exercise_id);`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_user_quests_period ON user_quests(user_id, quest_id, period_key);`,
+  `CREATE INDEX IF NOT EXISTS idx_metric_obs_user_seq ON metric_observations(user_id, sequence);`,
+  `CREATE INDEX IF NOT EXISTS idx_metric_obs_post ON metric_observations(post_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_ledger_user_seq ON training_ledger_events(user_id, sequence);`,
+  `CREATE INDEX IF NOT EXISTS idx_post_reactions_post ON post_reactions(post_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC);`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_public_duels_code ON public_duels(code);`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_funnel_events_event_id ON app_funnel_events(event_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_funnel_events_anon_step ON app_funnel_events(anon_id, step, local_date);`,
+  `CREATE INDEX IF NOT EXISTS idx_friendships_user ON friendships(user_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_blocked_users_blocker ON blocked_users(blocker_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_blocked_users_blocked ON blocked_users(blocked_id);`,
+];
+
+export const LATEST_SCHEMA_VERSION = '003_indexes_and_uniques';
+
+function isExpectedDuplicateColumnError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  return /duplicate column name/i.test(msg);
+}
+
+export async function runMigrations(client: Client): Promise<void> {
+  // Always enforce FK cascades on every connection.
+  await client.execute(`PRAGMA foreign_keys = ON;`);
+  await client.execute(
+    `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL);`
+  );
+
+  const existing = await client.execute(`SELECT version FROM schema_migrations;`);
+  const applied = new Set(existing.rows.map((r) => String(r.version ?? '')));
+  const now = new Date().toISOString();
+
+  if (!applied.has('001_base_tables')) {
+    await client.batch(
+      DDL_STATEMENTS.map((sql) => ({ sql, args: [] })),
+      'write'
+    );
+    await client.execute({
+      sql: `INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?);`,
+      args: ['001_base_tables', now],
+    });
+  }
+
+  if (!applied.has('002_audit_columns_and_tables')) {
+    for (const sql of MIGRATION_002_COLUMNS) {
+      try {
+        await client.execute(sql);
+      } catch (err) {
+        if (!isExpectedDuplicateColumnError(err)) throw err;
+      }
+    }
+    await client.execute({
+      sql: `INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?);`,
+      args: ['002_audit_columns_and_tables', now],
+    });
+  }
+
+  if (!applied.has('003_indexes_and_uniques')) {
+    // Deduplicate pre-existing legacy rows only if needed before adding unique indexes
+    try {
+      await client.execute(
+        `DELETE FROM exercise_ranks WHERE id NOT IN (SELECT MAX(id) FROM exercise_ranks GROUP BY user_id, exercise_id);`
+      );
+      await client.execute(
+        `DELETE FROM user_quests WHERE id NOT IN (SELECT MAX(id) FROM user_quests GROUP BY user_id, quest_id, period_key);`
+      );
+    } catch {
+      // Tables may be empty or already clean
+    }
+    await client.batch(
+      MIGRATION_003_INDEXES.map((sql) => ({ sql, args: [] })),
+      'write'
+    );
+    await client.execute({
+      sql: `INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?);`,
+      args: ['003_indexes_and_uniques', now],
+    });
+  }
+}
 
 export async function createDatabase(dbUrl?: string, authToken?: string): Promise<{
   client: Client;
@@ -519,6 +677,7 @@ export async function createDatabase(dbUrl?: string, authToken?: string): Promis
     dbUrl ??
     process.env.TOP1_MOBILE_DATABASE_URL ??
     process.env.TURSO_DATABASE_URL ??
+    process.env.LIFTOFF_DATABASE_URL ??
     process.env.DATABASE_URL ??
     `file:${defaultFile}`;
   const token =
@@ -533,37 +692,82 @@ export async function createDatabase(dbUrl?: string, authToken?: string): Promis
 
   const client = createClient(token ? { url, authToken: token } : { url });
 
-  // Fast path for warm persistent remote databases (Turso/libSQL): skip 50+ DDL round-trips
-  // when the latest schema table and upgraded columns already exist.
-  let schemaReady = false;
+  // Fast path check only verifies schema_migrations + ALWAYS sets PRAGMA foreign_keys = ON.
+  await client.execute(`PRAGMA foreign_keys = ON;`);
+  let upToDate = false;
   if (!url.startsWith('file:') && url !== ':memory:') {
     try {
-      const check = await client.execute(
-        `SELECT (SELECT count(*) FROM sqlite_master WHERE type='table' AND name='feature_request_votes') AS has_latest_table,
-                (SELECT count(*) FROM pragma_table_info('users') WHERE name='time_zone') AS has_latest_col`
-      );
-      const row = check.rows[0];
-      if (Number(row?.has_latest_table ?? 0) === 1 && Number(row?.has_latest_col ?? 0) === 1) {
-        schemaReady = true;
-      }
+      const check = await client.execute({
+        sql: `SELECT COUNT(*) AS cnt FROM schema_migrations WHERE version = ?;`,
+        args: [LATEST_SCHEMA_VERSION],
+      });
+      upToDate = Number(check.rows[0]?.cnt ?? 0) === 1;
     } catch {
-      schemaReady = false;
+      upToDate = false;
     }
   }
 
-  if (!schemaReady) {
-    await client.batch(
-      DDL_STATEMENTS.map((sql) => ({ sql, args: [] })),
-      'write'
-    );
-    for (const sql of SAFE_ALTER_STATEMENTS) {
+  if (!upToDate) {
+    await runMigrations(client);
+  }
+
+  const db = drizzle(client, { schema });
+  DB_META.set(db, { client, url, txChain: Promise.resolve() });
+  return { client, db };
+}
+
+interface DbMeta {
+  client: Client;
+  url: string;
+  txChain: Promise<unknown>;
+}
+
+const DB_META = new WeakMap<AppDatabase, DbMeta>();
+
+/**
+ * Transaction wrapper safe across remote Turso, local file SQLite, AND `:memory:`.
+ *
+ * `@libsql/client`'s `Sqlite3Client.transaction()` sets `this.#db = null`, which
+ * destroys an in-memory SQLite database on the very first transaction. For `:memory:`
+ * we serialize onto a per-DB mutex and execute BEGIN/COMMIT/ROLLBACK directly on the
+ * live connection. On `file:` databases we re-apply `PRAGMA foreign_keys = ON` after
+ * the transaction so the newly opened connection keeps FK cascades active.
+ */
+export async function withTransaction<T>(
+  db: AppDatabase,
+  fn: (tx: AppDatabase) => Promise<T>
+): Promise<T> {
+  const meta = DB_META.get(db);
+  if (meta?.url === ':memory:') {
+    const run = async (): Promise<T> => {
+      await meta.client.execute(`PRAGMA foreign_keys = ON;`);
+      await meta.client.execute(`BEGIN;`);
       try {
-        await client.execute(sql);
-      } catch {
-        // Column already exists on upgraded databases
+        const result = await fn(db);
+        await meta.client.execute(`COMMIT;`);
+        return result;
+      } catch (err) {
+        try {
+          await meta.client.execute(`ROLLBACK;`);
+        } catch {
+          // Connection may already have rolled back
+        }
+        throw err;
       }
+    };
+    const next = meta.txChain.then(run, run);
+    meta.txChain = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
+
+  try {
+    return await db.transaction(async (tx) => fn(tx as unknown as AppDatabase));
+  } finally {
+    if (meta?.url.startsWith('file:')) {
+      await meta.client.execute(`PRAGMA foreign_keys = ON;`);
     }
   }
-  const db = drizzle(client, { schema });
-  return { client, db };
 }

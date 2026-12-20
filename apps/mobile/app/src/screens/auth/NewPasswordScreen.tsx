@@ -11,12 +11,16 @@ import {
   StackHeader,
   useAlert,
 } from '../../components/ui';
+import { useLocale } from '../../i18n/LocaleProvider';
 import type { AuthStackParamList } from '../../navigation/types';
+import { useAuthStore } from '../../stores/authStore';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'NewPassword'>;
 
 export function NewPasswordScreen({ navigation, route }: Props) {
   const { showAlert } = useAlert();
+  const { l } = useLocale();
+  const setPasswordResetMode = useAuthStore((s) => s.setPasswordResetMode);
   const [token, setToken] = useState(() => {
     if (route.params?.token) return route.params.token;
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -39,15 +43,21 @@ export function NewPasswordScreen({ navigation, route }: Props) {
 
   const resetMutation = trpc.auth.resetPassword.useMutation({
     onSuccess: () => {
+      // Exit reset mode BEFORE navigating so signing in within the same tab works immediately!
+      setPasswordResetMode(false);
       if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.pathname === '/new-password') {
-        window.history.replaceState(null, '', '/');
+        window.history.replaceState(null, '', '/login');
       }
       showAlert({
-        title: 'Password Updated',
-        message: 'You can now sign in with your new password.',
+        title: l('Password Updated', 'Mot de passe mis à jour', 'تم تحديث كلمة المرور'),
+        message: l(
+          'You can now sign in with your new password.',
+          'Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.',
+          'يمكنك الآن تسجيل الدخول بكلمة المرور الجديدة.'
+        ),
         actions: [
           {
-            text: 'Go to Sign In',
+            text: l('Go to Sign In', 'Se connecter', 'تسجيل الدخول'),
             onPress: () => navigation.navigate('SignIn'),
           },
         ],
@@ -58,15 +68,21 @@ export function NewPasswordScreen({ navigation, route }: Props) {
 
   const handleSave = () => {
     if (!token.trim()) {
-      setErrorMsg('Reset token is required.');
+      setErrorMsg(l('Reset token is required.', 'Le jeton de réinitialisation est requis.', 'رمز إعادة التعيين مطلوب.'));
       return;
     }
     if (newPassword.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+      setErrorMsg(
+        l(
+          'Password must be at least 6 characters.',
+          'Le mot de passe doit contenir au moins 6 caractères.',
+          'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.'
+        )
+      );
       return;
     }
     if (newPassword !== confirm) {
-      setErrorMsg('Passwords do not match.');
+      setErrorMsg(l('Passwords do not match.', 'Les mots de passe ne correspondent pas.', 'كلمتا المرور غير متطابقتين.'));
       return;
     }
     setErrorMsg(null);
@@ -75,25 +91,31 @@ export function NewPasswordScreen({ navigation, route }: Props) {
 
   return (
     <View style={{ flex: 1 }}>
-      <StackHeader title="New Password" onBack={() => navigation.goBack()} />
+      <StackHeader
+        title={l('New Password', 'Nouveau mot de passe', 'كلمة مرور جديدة')}
+        onBack={() => {
+          setPasswordResetMode(false);
+          navigation.navigate('SignIn');
+        }}
+      />
       <ScreenContainer scroll safeTop={false} contentStyle={{ paddingTop: 20, maxWidth: 480, alignSelf: 'center', width: '100%' }}>
         <AppCard variant="second_outlined" style={{ gap: 14 }}>
           <AppInput
-            label="Reset Token"
-            placeholder="Paste reset token"
+            label={l('Reset Token', 'Jeton de réinitialisation', 'رمز إعادة التعيين')}
+            placeholder={l('Paste reset token', 'Collez le jeton', 'الصق الرمز')}
             value={token}
             onChangeText={setToken}
           />
           <AppInput
-            label="New Password"
-            placeholder="At least 6 characters"
+            label={l('New Password', 'Nouveau mot de passe', 'كلمة المرور الجديدة')}
+            placeholder={l('At least 6 characters', 'Au moins 6 caractères', '6 أحرف على الأقل')}
             isPassword
             value={newPassword}
             onChangeText={setNewPassword}
           />
           <AppInput
-            label="Confirm Password"
-            placeholder="Re-enter password"
+            label={l('Confirm Password', 'Confirmer le mot de passe', 'تأكيد كلمة المرور')}
+            placeholder={l('Re-enter password', 'Ressaisir le mot de passe', 'أعد إدخال كلمة المرور')}
             isPassword
             value={confirm}
             onChangeText={setConfirm}
@@ -104,7 +126,7 @@ export function NewPasswordScreen({ navigation, route }: Props) {
             </AppText>
           ) : null}
           <AppButton
-            title="Update Password"
+            title={l('Update Password', 'Mettre à jour', 'تحديث كلمة المرور')}
             loading={resetMutation.isPending}
             onPress={handleSave}
           />

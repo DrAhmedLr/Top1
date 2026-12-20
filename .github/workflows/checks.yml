@@ -35,7 +35,7 @@ jobs:
             while IFS= read -r -d '' path; do
               case "$path" in
                 LICENSE) ;;
-                apps/mobile/server/*|apps/mobile/packages/*|app/api/trpc/*|middleware.ts|next.config.mjs) web=true; mobile=true ;;
+                apps/mobile/app/*|apps/mobile/server/*|apps/mobile/packages/*|app/api/trpc/*|middleware.ts|next.config.mjs) web=true; mobile=true ;;
                 apps/mobile/*) mobile=true ;;
                 lib/*) web=true; mobile=true ;;
                 *) web=true ;;
@@ -60,15 +60,15 @@ jobs:
         with:
           path: ${{ steps.pnpm.outputs.store }}
           key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}
+      - name: Install mobile workspace dependencies
+        if: steps.scope.outputs.web == 'true' || steps.scope.outputs.mobile == 'true'
+        working-directory: apps/mobile
+        run: npm ci
       - run: pnpm install --frozen-lockfile
         if: steps.scope.outputs.web == 'true'
       - run: pnpm check:release
         if: steps.scope.outputs.web == 'true'
-      - name: Install mobile workspace dependencies
-        if: steps.scope.outputs.mobile == 'true'
-        working-directory: apps/mobile
-        run: npm ci
       - name: Typecheck and test mobile workspace
-        if: steps.scope.outputs.mobile == 'true'
+        if: steps.scope.outputs.mobile == 'true' && steps.scope.outputs.web != 'true'
         working-directory: apps/mobile
         run: npm run typecheck && npm run test

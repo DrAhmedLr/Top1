@@ -56,6 +56,54 @@ describe('@apexlift/shared top1Bridge', () => {
     });
     expect(pushups?.metricId).toBe('pushups');
     expect(pushups?.value).toBe(42);
+
+    // Negative variant exclusions: incline / decline / smith must NEVER map to flat bench_1rm
+    expect(
+      detectTop1BenchmarkFromSets({
+        exerciseName: 'Incline Barbell Bench Press',
+        bodyweightKg: 80,
+        sets: [{ weightKg: 80, reps: 5, isCompleted: true }],
+      })
+    ).toBeNull();
+    expect(
+      detectTop1BenchmarkFromSets({
+        exerciseName: 'Decline Barbell Bench Press',
+        bodyweightKg: 80,
+        sets: [{ weightKg: 80, reps: 5, isCompleted: true }],
+      })
+    ).toBeNull();
+    expect(
+      detectTop1BenchmarkFromSets({
+        exerciseName: 'Smith Machine Bench Press',
+        bodyweightKg: 80,
+        sets: [{ weightKg: 80, reps: 5, isCompleted: true }],
+      })
+    ).toBeNull();
+
+    // 11-15 reps must NEVER be clamped to 10 for Epley 1RM
+    expect(
+      detectTop1BenchmarkFromSets({
+        exerciseName: 'Barbell Bench Press',
+        bodyweightKg: 80,
+        sets: [{ weightKg: 60, reps: 15, isCompleted: true }],
+      })
+    ).toBeNull();
+
+    // dead_hang requires durationSeconds, not reps
+    expect(
+      detectTop1BenchmarkFromSets({
+        exerciseName: 'Dead Hang',
+        bodyweightKg: 80,
+        sets: [{ weightKg: 0, reps: 1, durationSeconds: 95, isCompleted: true }],
+      })?.value
+    ).toBe(95);
+    expect(
+      detectTop1BenchmarkFromSets({
+        exerciseName: 'Dead Hang',
+        bodyweightKg: 80,
+        sets: [{ weightKg: 0, reps: 95, isCompleted: true }],
+      })
+    ).toBeNull();
   });
 
   it('converts a Liftoff workout post into a canonical Top1.Fit TrainingEvent', () => {

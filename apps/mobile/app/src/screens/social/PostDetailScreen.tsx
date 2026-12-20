@@ -1,27 +1,27 @@
 import React from 'react';
 import { View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
-import { formatDuration, formatWeight, type RankTier } from '@apexlift/shared';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { formatDuration, formatWeight } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
 import {
   AppButton,
   AppCard,
   AppText,
-  AvatarView,
-  RankBadge,
   ScreenContainer,
   StackHeader,
   useAppAlert,
 } from '../../components/ui';
+import { useLocale } from '../../i18n/LocaleProvider';
+import type { MainStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../stores/authStore';
 import { useTheme } from '../../theme/ThemeProvider';
-import { hexToRgba, RADII } from '../../theme/tokens';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { MainStackParamList } from '../../navigation/types';
+import { RADII } from '../../theme/tokens';
 
 export function PostDetailScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
+  const { l } = useLocale();
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const route = useRoute<RouteProp<MainStackParamList, 'PostDetail'>>();
   const { postId } = route.params;
@@ -29,17 +29,21 @@ export function PostDetailScreen() {
   const utils = trpc.useUtils();
 
   const user = useAuthStore((s) => s.user);
-  const unit = user?.unitWeight ?? 'lbs';
+  const unit = user?.unitWeight ?? 'kg';
 
   const postQuery = trpc.post.getById.useQuery({ id: postId });
   const deletePost = trpc.post.delete.useMutation({
     onSuccess: () => {
-      void utils.post.feed.invalidate();
-      void utils.rank.getMyRanks.invalidate();
+      void utils.post.myHistory.invalidate();
+      void utils.post.getPreviousSets.invalidate();
       void utils.top1.getOverview.invalidate();
       void utils.physiology.getBodyReport.invalidate();
+      void utils.gamification.getWeeklyReport.invalidate();
+      void utils.duel.listMine.invalidate();
+      void utils.user.me.invalidate();
       navigation.goBack();
     },
+    onError: (err) => showAlert({ title: l('Delete failed', 'Suppression impossible', 'فشل الحذف'), message: err.message }),
   });
 
   const post = postQuery.data;
@@ -48,97 +52,54 @@ export function PostDetailScreen() {
   return (
     <ScreenContainer scroll>
       <StackHeader
-        title="Workout Summary"
+        title={post?.title ?? l('Workout Log', 'Séance', 'سجل التمرين')}
         subtitle={post?.completedAt.slice(0, 10)}
       />
 
       {post ? (
         <>
-          {/* Shareable Workout Card */}
-          <AppCard
-            style={{
-              gap: 12,
-              borderColor: hexToRgba(c.constant, 0.55),
-              backgroundColor: c.secondBg,
-            }}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <AvatarView config={post.author?.avatarConfig} size={46} />
-              <View style={{ flex: 1 }}>
-                <AppText size="md" weight="bold">
-                  {post.author?.displayName ?? 'Athlete'}
-                </AppText>
-                <AppText size="xsm" tone="sub">
-                  @{post.author?.username} • {post.author?.peakAverageRank}
-                </AppText>
-              </View>
-              <AppText size="xsm" weight="black" tone="constant">
-                TOP1%
+          <AppCard style={{ flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 16 }}>
+            <View style={{ alignItems: 'center' }}>
+              <AppText size="lg" weight="black" tone="constant">
+                {formatDuration(post.durationSeconds)}
+              </AppText>
+              <AppText size="xsm" tone="sub">
+                {l('Duration', 'Durée', 'المدة')}
               </AppText>
             </View>
-
-            <AppText size="xl" weight="black">
-              {post.title}
-            </AppText>
-            {post.caption ? (
-              <AppText size="sm" tone="sub">
-                {post.caption}
+            <View style={{ alignItems: 'center' }}>
+              <AppText size="lg" weight="black">
+                {formatWeight(post.totalVolumeKg, unit)}
               </AppText>
-            ) : null}
-
-            <View style={{ flexDirection: 'row', justifyContent: 'space-around', paddingTop: 6 }}>
-              <View style={{ alignItems: 'center' }}>
-                <AppText size="md" weight="black" tone="constant">
-                  {formatDuration(post.durationSeconds)}
-                </AppText>
-                <AppText size="xsm" tone="sub">
-                  Duration
-                </AppText>
-              </View>
-              <View style={{ alignItems: 'center' }}>
-                <AppText size="md" weight="black">
-                  {formatWeight(post.totalVolumeKg, unit)}
-                </AppText>
-                <AppText size="xsm" tone="sub">
-                  Volume
-                </AppText>
-              </View>
-              <View style={{ alignItems: 'center' }}>
-                <AppText size="md" weight="black" tone="check">
-                  {post.totalSets} sets
-                </AppText>
-                <AppText size="xsm" tone="sub">
-                  Completed
-                </AppText>
-              </View>
+              <AppText size="xsm" tone="sub">
+                {l('Volume', 'Volume', 'الحجم')}
+              </AppText>
+            </View>
+            <View style={{ alignItems: 'center' }}>
+              <AppText size="lg" weight="black" tone="check">
+                {post.totalSets}
+              </AppText>
+              <AppText size="xsm" tone="sub">
+                {l('Sets', 'Séries', 'مجموعات')}
+              </AppText>
             </View>
           </AppCard>
 
-          {/* Exercise Breakdown */}
+          {(post as { notes?: string }).notes ? (
+            <AppCard style={{ gap: 4 }}>
+              <AppText size="xxsm" weight="bold" tone="sub">
+                {l('PRIVATE NOTES', 'NOTES PRIVÉES', 'ملاحظات خاصة')}
+              </AppText>
+              <AppText size="sm">{(post as { notes?: string }).notes}</AppText>
+            </AppCard>
+          ) : null}
+
           <View style={{ gap: 10 }}>
-            <AppText size="md" weight="bold">
-              Logged Exercises ({post.exercises.length})
-            </AppText>
             {post.exercises.map((ex) => (
               <AppCard key={ex.id} style={{ gap: 8 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <View style={{ flex: 1 }}>
-                    <AppText size="md" weight="bold">
-                      {ex.exerciseName}
-                    </AppText>
-                    <AppText size="xsm" tone="sub">
-                      Best 1RM: {formatWeight(ex.bestE1rmKg, unit)} • {ex.bestRating} SR
-                    </AppText>
-                  </View>
-                  {ex.bestRating > 0 ? (
-                    <RankBadge
-                      tier={ex.bestRankTier as RankTier}
-                      division={ex.bestRankDivision as 0 | 1 | 2 | 3}
-                      size={42}
-                    />
-                  ) : null}
-                </View>
-
+                <AppText size="md" weight="bold">
+                  {ex.exerciseName}
+                </AppText>
                 {ex.sets.map((s, idx) => (
                   <View
                     key={s.id}
@@ -151,13 +112,14 @@ export function PostDetailScreen() {
                       backgroundColor: c.thirdBg,
                     }}
                   >
-                    <AppText size="xsm" weight="bold" tone="sub">
-                      Set {idx + 1} ({s.setType})
+                    <AppText size="xsm" tone="sub">
+                      {l('Set', 'Série', 'مج')} {idx + 1}
                     </AppText>
                     <AppText size="sm" weight="bold">
-                      {formatWeight(s.weightKg, unit)} × {s.reps}
-                      {s.rpe ? `  @${s.rpe}` : ''}
-                      {s.isPr ? '  🏆 PR' : ''}
+                      {s.durationSeconds
+                        ? `${s.durationSeconds}s`
+                        : `${formatWeight(s.weightKg, unit)} × ${s.reps}`}
+                      {s.isPr ? ' · PR' : ''}
                     </AppText>
                   </View>
                 ))}
@@ -166,24 +128,29 @@ export function PostDetailScreen() {
           </View>
 
           {isOwner ? (
-            <View style={{ gap: 10 }}>
+            <View style={{ gap: 8 }}>
               <AppButton
-                label="Edit Workout Details"
+                title={l('Edit Title & Notes', 'Modifier titre & notes', 'تعديل العنوان والملاحظات')}
                 variant="secondary"
                 onPress={() => navigation.navigate('EditPost', { postId: post.id })}
                 fullWidth
               />
               <AppButton
-                label="Delete Workout Post"
+                title={l('Delete Workout', 'Supprimer la séance', 'حذف التمرين')}
                 variant="danger"
+                loading={deletePost.isPending}
                 onPress={() =>
                   showAlert({
-                    title: 'Delete workout post?',
-                    message: 'This removes the post from your feed.',
+                    title: l('Delete permanently?', 'Supprimer définitivement ?', 'حذف نهائي؟'),
+                    message: l(
+                      'Removes this session and recalculates your stats.',
+                      'Supprime cette séance et recalcule tes repères.',
+                      'سيتم حذف الجلسة وإعادة حساب أرقامك.'
+                    ),
                     actions: [
-                      { label: 'Cancel', variant: 'secondary' },
+                      { label: l('Cancel', 'Annuler', 'إلغاء'), variant: 'secondary' },
                       {
-                        label: 'Delete',
+                        label: l('Delete', 'Supprimer', 'حذف'),
                         variant: 'danger',
                         onPress: () => deletePost.mutate({ id: post.id }),
                       },

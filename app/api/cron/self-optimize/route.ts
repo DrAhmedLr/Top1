@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { getMobileDb } from '@/lib/mobileDb';
+import { insertCronJobRun } from '@/apps/mobile/server/src/lib/webQueries';
 import {
   DEFAULT_POPULATION_PARAMS,
   runSelfOptimizationCycle,
@@ -19,6 +21,19 @@ function secretsMatch(expected: string, provided: string | null): boolean {
   return crypto.timingSafeEqual(expectedDigest, providedDigest);
 }
 
+async function logCronRun(status: 'succeeded' | 'unconfigured' | 'failed', summary: unknown) {
+  try {
+    const db = await getMobileDb();
+    await insertCronJobRun(db, {
+      jobName: 'self-optimize',
+      status,
+      details: summary,
+    });
+  } catch (err) {
+    console.error('[cron/self-optimize] failed to write cron_job_runs audit row', err);
+  }
+}
+
 /**
  * Weekly self-optimization evaluation endpoint (triggered by Vercel Cron with CRON_SECRET).
  * Reads matured consenting prospective goal forecasts via the service-only RPC, runs
@@ -31,13 +46,19 @@ export async function GET(request: Request) {
     return reply({ error: 'Unauthorized cron request.' }, 401);
   }
 
+  const checkedAt = new Date().toISOString();
   const admin = getSupabaseAdmin();
   if (!admin) {
-    return reply({
+    const body = {
+      ok: false,
+      configured: false,
+      status: 'unconfigured' as const,
       version: SELF_OPTIMIZATION_VERSION,
-      status: 'skipped',
-      reason: 'Service role client not configured in this environment.',
-    });
+      reason: 'SUPABASE_SERVICE_ROLE_KEY not configured in this environment.',
+      checkedAt,
+    };
+    await logCronRun('unconfigured', body);
+    return reply(body);
   }
 
   try {
@@ -46,14 +67,16 @@ export async function GET(request: Request) {
     });
 
     if (error) {
-      return reply(
-        {
-          version: SELF_OPTIMIZATION_VERSION,
-          status: 'unavailable',
-          reason: 'Could not read prospective forecast receipts.',
-        },
-        503
-      );
+      const body = {
+        ok: false,
+        configured: true,
+        status: 'failed' as const,
+        version: SELF_OPTIMIZATION_VERSION,
+        reason: 'Could not read prospective forecast receipts.',
+        checkedAt,
+      };
+      await logCronRun('failed', body);
+      return reply(body, 503);
     }
 
     const rows = Array.isArray(data) ? (data as Array<Record<string, unknown>>) : [];
@@ -77,8 +100,20 @@ export async function GET(request: Request) {
       p_result_json: result,
     });
 
-    return reply(result);
+    await logCronRun('succeeded', {
+      version: SELF_OPTIMIZATION_VERSION,
+      decision: result.decision,
+      sampleSize: records.length,
+      checkedAt,
+    });
+
+    return reply({ ok: true, configured: true, status: 'succeeded', checkedAt, ...result });
   } catch {
-    return reply({ error: 'Self-optimization cycle failed.' }, 500);
+    await logCronRun('failed', {
+      version: SELF_OPTIMIZATION_VERSION,
+      reason: 'Self-optimization cycle threw an unexpected error.',
+      checkedAt,
+    });
+    return reply({ ok: false, error: 'Self-optimization cycle failed.' }, 500);
   }
 }

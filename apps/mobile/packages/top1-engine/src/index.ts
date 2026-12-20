@@ -95,7 +95,14 @@ export {
   type CalculationDerivation,
 } from '../../../../../lib/derivations';
 export { entryRaw, entryUnit, isLift } from '../../../../../lib/focusedEntry';
-export { countMetrics } from '../../../../../lib/measurementRules';
+export { countMetrics, allowedMethods } from '../../../../../lib/measurementRules';
+export {
+  benchmarkCoverage,
+  type BenchmarkEvidence,
+} from '../../../../../lib/benchmarkCoverage';
+export {
+  withPerformanceProfile,
+} from '../../../../../lib/performanceContext';
 
 // Overall TOP1% Performance Rank & Challenge Standing
 export {

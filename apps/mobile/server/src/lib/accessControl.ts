@@ -31,6 +31,7 @@ export const PUBLIC_USER_SELECT = {
   equippedBorderId: users.equippedBorderId,
   equippedBannerId: users.equippedBannerId,
   equippedMedalIdsJson: users.equippedMedalIdsJson,
+  isPublicLeaderboard: users.isPublicLeaderboard,
 };
 
 export async function isBlockedBetween(

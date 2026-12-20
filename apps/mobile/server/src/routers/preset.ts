@@ -59,6 +59,9 @@ export const presetRouter = router({
     .input(z.object({ userId: z.string().optional() }).optional())
     .query(async ({ ctx, input }) => {
       const targetUserId = input?.userId ?? ctx.user.id;
+      if (targetUserId !== ctx.user.id && (await isBlockedBetween(ctx.db, ctx.user.id, targetUserId))) {
+        return [];
+      }
       const rows = await ctx.db
         .select()
         .from(presets)
@@ -159,7 +162,7 @@ export const presetRouter = router({
         name: z.string().trim().min(1).max(60),
         description: z.string().max(200).default(''),
         folderId: z.string().nullable().optional(),
-        isPublic: z.boolean().default(true),
+        isPublic: z.boolean().default(false),
         exercises: z.array(presetExerciseInputSchema).min(1),
       })
     )
@@ -235,7 +238,7 @@ export const presetRouter = router({
         folderId: null,
         name: `${src.name} (Copy)`,
         description: src.description,
-        isPublic: true,
+        isPublic: false,
         downloadsCount: 0,
         sortOrder: 0,
         createdAt: now,

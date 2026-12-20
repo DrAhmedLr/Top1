@@ -14,6 +14,7 @@
     "sync:app": "node scripts/sync-mobile-web.mjs",
     "test:database": "node --import tsx scripts/test-database.mts",
     "test:backup": "node --test scripts/encrypted-backup.test.mjs",
+    "test:libsql-backup": "node --test scripts/libsql-backup.test.mjs",
     "check:release": "node scripts/check-release.mjs"
   },
   "dependencies": {

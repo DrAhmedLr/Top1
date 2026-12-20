@@ -11,7 +11,7 @@
     "dev:app": "npm run start --workspace=app",
     "seed": "npm run seed --workspace=server",
     "typecheck": "npm run typecheck --workspace=packages/top1-engine && npm run typecheck --workspace=packages/shared && npm run typecheck --workspace=server && npm run typecheck --workspace=app",
-    "test": "npm run test --workspace=packages/top1-engine && npm run test --workspace=packages/shared && npm run test --workspace=server",
-    "build:shared": "npm run build --workspace=packages/shared"
+    "test": "npm run test --workspace=packages/top1-engine && npm run test --workspace=packages/shared && npm run test --workspace=server && npm run test --workspace=app",
+    "build:shared": "npm run typecheck --workspace=packages/shared"
   }
 }

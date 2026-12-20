@@ -4,8 +4,10 @@ import {
   calculateEstimated1RM,
   calculateExerciseRank,
   calculateTargetWeightForRating,
+  calculateVerifiedNextTarget,
   kgToLbs,
   lbsToKg,
+  parseLocaleNumber,
   ratingToRank,
   solvePlatesPerSide,
   STANDARD_KG_PLATES,
@@ -67,5 +69,53 @@ describe('@apexlift/shared rank & unit math', () => {
     expect(curve[12].rating).toBeGreaterThan(curve[0].rating);
     expect(xpToLevel(0).level).toBe(1);
     expect(xpToLevel(600).level).toBe(3);
+  });
+
+  it('parses locale decimals safely (comma/dot/spaces) and rejects garbage', () => {
+    expect(parseLocaleNumber('82,5')).toBeCloseTo(82.5, 4);
+    expect(parseLocaleNumber('82.5')).toBeCloseTo(82.5, 4);
+    expect(parseLocaleNumber('1 200,5')).toBeCloseTo(1200.5, 4);
+    expect(parseLocaleNumber('')).toBeNull();
+    expect(parseLocaleNumber('abc')).toBeNull();
+    expect(parseLocaleNumber('12.3.4')).toBeNull();
+  });
+
+  it('round-trips next target weight strictly above current rating (85kg x 5 bench @ 78kg Male)', () => {
+    const standard = { maleBaseFactor: 4.9, femaleBaseFactor: 3.1 };
+    const current = calculateExerciseRank({
+      weightKg: 85,
+      reps: 5,
+      bodyweightKg: 78,
+      sex: 'Male',
+      standard,
+    });
+    expect(current.rating).toBeGreaterThanOrEqual(400);
+
+    const next = calculateVerifiedNextTarget({
+      currentRating: current.rating,
+      nextThresholdRating: Math.max(current.rating + 1, 434),
+      reps: 5,
+      bodyweightKg: 78,
+      sex: 'Male',
+      standard,
+      unit: 'kg',
+    });
+    expect(next).not.toBeNull();
+    if (next) {
+      expect(next.targetWeightKg).toBeGreaterThanOrEqual(86.0);
+      expect(next.achievedRating).toBeGreaterThanOrEqual(434);
+      expect(next.achievedRating).toBeGreaterThan(current.rating);
+    }
+
+    // 0kg bodyweight pull-ups should not throw or produce NaN
+    const bwPullup = calculateExerciseRank({
+      weightKg: 0,
+      reps: 10,
+      bodyweightKg: 78,
+      sex: 'Male',
+      standard: { maleBaseFactor: 1.0, femaleBaseFactor: 0.7, includesBodyweight: true },
+    });
+    expect(Number.isFinite(bwPullup.rating)).toBe(true);
+    expect(bwPullup.rating).toBeGreaterThan(0);
   });
 });

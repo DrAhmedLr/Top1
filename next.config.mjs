@@ -51,6 +51,13 @@ export default (phase) => ({
         ],
       },
       {
+        source: '/.well-known/(.*)',
+        headers: [
+          { key: 'Content-Type', value: 'application/json' },
+          { key: 'Cache-Control', value: 'public, max-age=3600' },
+        ],
+      },
+      {
         source: '/assets/(.*)',
         headers: [
           { key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=86400' },

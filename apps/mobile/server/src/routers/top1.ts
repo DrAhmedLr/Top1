@@ -1,10 +1,11 @@
 import { TRPCError } from '@trpc/server';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   accessibilityTiers,
   activeMetrics,
   addDays,
+  allowedMethods,
   bloodMetricIds,
   buildBodyPhysiologyReport,
   buildProgram,
@@ -21,8 +22,10 @@ import {
   MAX_PINNED_GOALS,
   metricCalibration,
   metrics,
+  normalizeMeasurementMetadata,
   overallChangeForSave,
   overallPerformance,
+  performanceAreas,
   performanceGamePercent,
   pillars,
   recordedCoverage,
@@ -35,8 +38,10 @@ import {
   type AdaptiveConfig,
   type MeasurementDetails,
   type MeasurementMethod,
+  type PerformanceArea,
   type PersonalWorkspace,
 } from '@top1/engine';
+import { safeMeasurementTimestamp } from '../services/calendarService.js';
 import {
   buildSvgMuscleMapFromPhysiology,
   classifyMetricEvidence,
@@ -45,7 +50,7 @@ import {
   PILLAR_META,
   topPercentToBadge,
 } from '@apexlift/shared';
-import { metricObservations, personalWorkspaces, users } from '../db/schema.js';
+import { metricObservations, personalWorkspaces, publicDuels, users } from '../db/schema.js';
 import { generateId } from '../lib/auth.js';
 import {
   loadUserTop1Context,
@@ -102,8 +107,78 @@ export const top1Router = router({
     const badge = topPercentToBadge(overall.overall?.percent ?? null);
     const svgMuscles = buildSvgMuscleMapFromPhysiology(physiology.muscles);
 
+    // Count active 1-on-1 private duels
+    const [duelCountRow] = await ctx.db
+      .select({ count: sql<number>`count(*)` })
+      .from(publicDuels)
+      .where(
+        and(
+          isNull(publicDuels.revokedAt),
+          or(
+            eq(publicDuels.creatorUserId, ctx.user.id),
+            eq(publicDuels.challengerUserId, ctx.user.id)
+          )
+        )
+      );
+    const activeDuelsCount = Number(duelCountRow?.count ?? 0);
+
+    // Surface the athlete's best comparable retest candidate
+    const candidateMetricIds = Array.from(
+      new Set([
+        ...(activePlan ? [activePlan.config.metric] : []),
+        ...(t1.workspace.context.pinnedMetrics ?? []),
+        ...Object.keys(t1.values).filter((id) => COMPETITIVE_CHALLENGE_METRICS.has(id)),
+      ])
+    );
+    let retestPrompt: {
+      metricId: string;
+      metricName: string;
+      unit: string;
+      lastValue: number;
+      lastDate: string;
+      daysSince: number;
+      protocol: string;
+      due: boolean;
+    } | null = null;
+    for (const metricId of candidateMetricIds) {
+      const mDef = metrics.find((m) => m.id === metricId);
+      const val = t1.values[metricId];
+      if (!mDef || typeof val !== 'number') continue;
+      const obsList = t1.observations
+        .filter((o) => o.metricId === metricId && !o.cleared && o.value !== null)
+        .sort((a, b) => (b.measuredAt || '').localeCompare(a.measuredAt || ''));
+      const latestObs = obsList[0];
+      const lastDate = latestObs?.measuredAt?.slice(0, 10) || t1.today;
+      const diffMs = Date.parse(`${t1.today}T12:00:00Z`) - Date.parse(`${lastDate}T12:00:00Z`);
+      const daysSince = Number.isFinite(diffMs) ? Math.max(0, Math.round(diffMs / 86400000)) : 0;
+      const cand = {
+        metricId: mDef.id,
+        metricName: mDef.name,
+        unit: mDef.unit,
+        lastValue: val,
+        lastDate,
+        daysSince,
+        protocol: mDef.protocol || 'Repeat under the same form, bodyweight, and rest conditions.',
+        due: daysSince >= 14,
+      };
+      if (!retestPrompt || (cand.due && !retestPrompt.due) || (cand.due === retestPrompt.due && cand.daysSince > retestPrompt.daysSince)) {
+        retestPrompt = cand;
+      }
+    }
+
     return {
       today: t1.today,
+      isYouthProfile: t1.isYouthProfile,
+      cohortEligibilityNote: t1.cohortEligibilityNote,
+      savedEquipment: t1.workspace.context.equipment ?? ['barbell', 'dumbbells', 'pullup_bar', 'machines', 'outdoor'],
+      activeDuelsCount,
+      retestPrompt,
+      coverageSummary: {
+        measuredAxes: overall.areas.filter((a) => a.tests.length > 0).map((a) => a.area),
+        coverageCount: overall.coverage,
+        totalAxes: 4,
+        isProvisional: overall.coverage < 4,
+      },
       badge,
       overall,
       areas: overall.areas.map((a) => ({
@@ -159,6 +234,7 @@ export const top1Router = router({
       z
         .object({
           pillar: z.enum(['all', 'blood', 'bodymarkers', 'strength', 'recovery']).default('all'),
+          area: z.enum(['all', 'push', 'pull', 'lower', 'running']).default('all'),
           tier: z
             .enum(['all', 'tier1_everyday', 'tier2_standard', 'tier3_precision'])
             .default('all'),
@@ -171,10 +247,15 @@ export const top1Router = router({
       const t1 = await loadUserTop1Context(ctx.db, ctx.user);
       const q = input?.query?.trim().toLowerCase() ?? '';
       const bloodSet = new Set<string>(bloodMetricIds);
+      const areaSet =
+        input?.area && input.area !== 'all'
+          ? new Set<string>(performanceAreas[input.area as PerformanceArea])
+          : null;
       const pool = input?.includeArchived ? metrics : activeMetrics;
 
       const items = pool
         .filter((m) => {
+          if (areaSet && !areaSet.has(m.id)) return false;
           if (input?.pillar === 'blood') {
             if (!bloodSet.has(m.id)) return false;
           } else if (input?.pillar && input.pillar !== 'all' && m.pillar !== input.pillar) {
@@ -425,9 +506,13 @@ export const top1Router = router({
       z.object({
         metricId: z.string(),
         value: z.number(),
+        localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         measuredAt: z.string().optional(),
+        mode: z.enum(['retest', 'correct']).default('retest'),
+        observationId: z.string().optional(),
         method: methodEnum,
         exerciseMode: z.enum(['treadmill', 'cycle']).optional(),
+        protocol: z.record(z.unknown()).optional(),
         ageAtMeasurement: z.number().int().min(18).max(120).optional(),
         bodyWeightKg: z.number().min(25).max(350).optional(),
         derivation: z
@@ -459,10 +544,17 @@ export const top1Router = router({
       }
 
       const t1 = await loadUserTop1Context(ctx.db, ctx.user);
-      const now = new Date().toISOString();
-      const measuredAt = input.measuredAt ?? now;
+      const nowDate = new Date();
+      const now = nowDate.toISOString();
+      const measuredAt = input.localDate
+        ? safeMeasurementTimestamp(input.localDate, nowDate, t1.timeZone)
+        : input.measuredAt ?? now;
+      const localDate = input.localDate ?? measuredAt.slice(0, 10);
+
+      const permittedMethods = allowedMethods(metric.id);
       const defaultMethod: MeasurementMethod =
         input.method ??
+        (permittedMethods[0] as MeasurementMethod | undefined) ??
         (metric.pillar === 'bodymarkers'
           ? 'lab'
           : metric.pillar === 'recovery'
@@ -471,13 +563,39 @@ export const top1Router = router({
               ? 'direct_1rm'
               : 'manual');
 
+      if (input.method && permittedMethods.length > 0 && !permittedMethods.includes(input.method)) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `Method "${input.method}" is not compatible with ${metric.name}. Allowed: ${permittedMethods.join(', ')}.`,
+        });
+      }
+
+      const effectiveAge = t1.isYouthProfile
+        ? undefined
+        : input.ageAtMeasurement ?? t1.profile.age;
+
       const detail: MeasurementDetails = {
         method: defaultMethod,
         measuredAt,
         source: 'mobile',
-        ageAtMeasurement: input.ageAtMeasurement ?? t1.profile.age,
-        exerciseMode: input.exerciseMode,
-        derivation: input.derivation as MeasurementDetails['derivation'],
+        ...(effectiveAge !== undefined ? { ageAtMeasurement: effectiveAge } : {}),
+        ...(input.exerciseMode ? { exerciseMode: input.exerciseMode } : {}),
+        ...(input.protocol ? { protocol: input.protocol as unknown as MeasurementDetails['protocol'] } : {}),
+        ...(input.derivation ? { derivation: input.derivation as MeasurementDetails['derivation'] } : {}),
+      };
+
+      try {
+        normalizeMeasurementMetadata({ [metric.id]: detail }, { now: nowDate.getTime() });
+      } catch (err) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: err instanceof Error ? err.message : 'Invalid measurement protocol or date.',
+        });
+      }
+
+      const effectiveProfile = {
+        ...t1.profile,
+        weight: input.bodyWeightKg ?? t1.profile.weight,
       };
 
       const saveDelta = overallChangeForSave(
@@ -487,60 +605,110 @@ export const top1Router = router({
         t1.values,
         t1.details,
         t1.profile,
-        t1.profile
+        effectiveProfile,
+        nowDate.getTime()
       );
 
-      const seq = await nextObservationSequence(ctx.db, ctx.user.id);
-      const id = generateId('obs');
-      await ctx.db.insert(metricObservations).values({
-        id,
-        userId: ctx.user.id,
-        metricId: metric.id,
-        value: Number(input.value.toFixed(3)),
-        unit: metric.unit,
-        measuredAt,
-        recordedAt: now,
-        sequence: seq,
-        method: defaultMethod,
-        exerciseMode: input.exerciseMode ?? null,
-        derivationJson: input.derivation ? JSON.stringify(input.derivation) : null,
-        ageAtMeasurement: input.ageAtMeasurement ?? t1.profile.age,
-        bodyWeightKg: input.bodyWeightKg ?? ctx.user.bodyweightKg,
-        cleared: false,
-        source: 'mobile',
-      });
+      let savedId = '';
+      if (input.mode === 'correct') {
+        const targetObs = input.observationId
+          ? t1.observations.find((o) => o.id === input.observationId && o.metricId === metric.id)
+          : [...t1.observations].reverse().find((o) => o.metricId === metric.id && !o.cleared);
+        if (targetObs) {
+          savedId = targetObs.id;
+          await ctx.db
+            .update(metricObservations)
+            .set({
+              value: Number(input.value.toFixed(3)),
+              measuredAt,
+              localDate,
+              recordedAt: now,
+              method: defaultMethod,
+              exerciseMode: input.exerciseMode ?? null,
+              protocolJson: input.protocol ? JSON.stringify(input.protocol) : null,
+              derivationJson: input.derivation ? JSON.stringify(input.derivation) : null,
+              ageAtMeasurement: effectiveAge ?? null,
+              bodyWeightKg: input.bodyWeightKg ?? ctx.user.bodyweightKg,
+              entryKind: 'test',
+              cleared: false,
+            })
+            .where(and(eq(metricObservations.id, targetObs.id), eq(metricObservations.userId, ctx.user.id)));
+        }
+      }
 
-      // Award XP & credits for logging verified benchmark observation
-      const xpGain = saveDelta && (saveDelta.previous === null || saveDelta.current < saveDelta.previous) ? 100 : 40;
-      await ctx.db
-        .update(users)
-        .set({
-          experiencePoints: ctx.user.experiencePoints + xpGain,
-          credits: ctx.user.credits + 20,
-        })
-        .where(eq(users.id, ctx.user.id));
+      if (!savedId) {
+        const seq = await nextObservationSequence(ctx.db, ctx.user.id);
+        savedId = generateId('obs');
+        await ctx.db.insert(metricObservations).values({
+          id: savedId,
+          userId: ctx.user.id,
+          metricId: metric.id,
+          value: Number(input.value.toFixed(3)),
+          unit: metric.unit,
+          measuredAt,
+          localDate,
+          recordedAt: now,
+          sequence: seq,
+          method: defaultMethod,
+          exerciseMode: input.exerciseMode ?? null,
+          protocolJson: input.protocol ? JSON.stringify(input.protocol) : null,
+          derivationJson: input.derivation ? JSON.stringify(input.derivation) : null,
+          ageAtMeasurement: effectiveAge ?? null,
+          bodyWeightKg: input.bodyWeightKg ?? ctx.user.bodyweightKg,
+          cleared: false,
+          entryKind: 'test',
+          source: 'mobile',
+        });
+      }
 
-      const synced = await syncUserTop1Standings(ctx.db, ctx.user);
+      const xpGain =
+        input.mode === 'correct'
+          ? 0
+          : saveDelta && (saveDelta.previous === null || saveDelta.current < saveDelta.previous)
+            ? 100
+            : 40;
+      const creditsGain = input.mode === 'correct' ? 0 : 20;
+      if (xpGain > 0 || creditsGain > 0) {
+        await ctx.db
+          .update(users)
+          .set({
+            experiencePoints: sql`${users.experiencePoints} + ${xpGain}`,
+            credits: sql`${users.credits} + ${creditsGain}`,
+          })
+          .where(eq(users.id, ctx.user.id));
+      }
+
+      const [freshUser] = await ctx.db
+        .select()
+        .from(users)
+        .where(eq(users.id, ctx.user.id))
+        .limit(1);
+      const synced = await syncUserTop1Standings(ctx.db, freshUser ?? ctx.user);
       const metricProg = COMPETITIVE_CHALLENGE_METRICS.has(metric.id)
-        ? challengeProgress(metric.id, input.value, t1.profile)
+        ? challengeProgress(metric.id, input.value, effectiveProfile)
         : null;
       const prevBadge = topPercentToBadge(saveDelta?.previous ?? null);
       const nextBadge = topPercentToBadge(saveDelta?.current ?? synced.overall.overall?.percent ?? null);
       const tierImproved =
+        input.mode !== 'correct' &&
         saveDelta !== null &&
         (saveDelta.previous === null ||
           (saveDelta.current < saveDelta.previous && prevBadge.topLabel !== nextBadge.topLabel));
 
       return {
-        observationId: id,
+        observationId: savedId,
         metricId: metric.id,
         metricName: metric.name,
         value: Number(input.value.toFixed(3)),
         unit: metric.unit,
+        mode: input.mode,
         metricProgress: metricProg,
         overallChange: saveDelta,
         overallBadge: nextBadge,
-        scientificModelScore: Number(synced.scientific.modelScore.toFixed(1)),
+        coverageSummary: synced.coverageSummary,
+        scientificModelScore: !synced.isYouthProfile && synced.scientific.ready
+          ? Number(synced.scientific.modelScore.toFixed(1))
+          : null,
         tierImproved,
         xpEarned: xpGain,
       };

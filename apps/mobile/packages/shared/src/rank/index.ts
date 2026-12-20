@@ -35,18 +35,27 @@ export const DEFAULT_EXERCISE_STANDARD: ExerciseRankStandard = {
 };
 
 /**
+ * Shared Epley + Brzycki hybrid multiplier so forward 1RM estimation
+ * and inverse next-tier target calculations ALWAYS agree identically.
+ */
+export function oneRmMultiplier(reps: number): number {
+  const clampedReps = Math.max(1, Math.min(30, reps));
+  if (clampedReps === 1) return 1;
+  const epleyMult = 1 + clampedReps / 30;
+  if (clampedReps <= 10) {
+    const brzyckiMult = 36 / (37 - clampedReps);
+    return (epleyMult + brzyckiMult) / 2;
+  }
+  return epleyMult;
+}
+
+/**
  * Epley + Brzycki hybrid 1RM estimator (clamped safely for high reps).
  */
 export function calculateEstimated1RM(weightKg: number, reps: number): number {
   if (weightKg <= 0 || reps <= 0) return 0;
   if (reps === 1) return Number(weightKg.toFixed(2));
-  const clampedReps = Math.min(reps, 30);
-  const epley = weightKg * (1 + clampedReps / 30);
-  if (clampedReps <= 10) {
-    const brzycki = weightKg * (36 / (37 - clampedReps));
-    return Number(((epley + brzycki) / 2).toFixed(2));
-  }
-  return Number(epley.toFixed(2));
+  return Number((weightKg * oneRmMultiplier(reps)).toFixed(2));
 }
 
 /**
@@ -150,7 +159,10 @@ export function calculateExerciseRank(params: {
 }
 
 /**
- * Predict weight (kg) required at given reps to reach a target GSR rating.
+ * Predict weight (kg) required at given reps to reach or exceed a target GSR rating.
+ * Uses the exact same hybrid multiplier as calculateEstimated1RM and verifies the
+ * rounded candidate back through calculateExerciseRank so the advertised target
+ * never falls short of the promised rank threshold.
  */
 export function calculateTargetWeightForRating(params: {
   targetRating: number;
@@ -158,16 +170,93 @@ export function calculateTargetWeightForRating(params: {
   bodyweightKg: number;
   sex: RankingSex;
   standard?: ExerciseRankStandard;
+  stepKg?: number;
 }): number {
   const bw = Math.max(35, params.bodyweightKg || 75);
   const std = params.standard ?? DEFAULT_EXERCISE_STANDARD;
   const baseFactor = params.sex === 'Female' ? std.femaleBaseFactor : std.maleBaseFactor;
   const goldOneRm = baseFactor * Math.pow(bw, 0.67);
-  const targetE1rm = (params.targetRating / 400) * goldOneRm;
+  const targetSr = Math.max(1, Math.min(MAX_LEGIT_GSR, Math.round(params.targetRating)));
+  const targetE1rm = (targetSr / 400) * goldOneRm;
   const clampedReps = Math.max(1, Math.min(30, params.reps));
-  const rawWeight = clampedReps === 1 ? targetE1rm : targetE1rm / (1 + clampedReps / 30);
-  const adjusted = std.includesBodyweight ? Math.max(0, rawWeight - bw) : rawWeight;
-  return Number(adjusted.toFixed(1));
+  const rawWeight = targetE1rm / oneRmMultiplier(clampedReps);
+  const adjusted = std.includesBodyweight ? Math.max(0, rawWeight - bw) : Math.max(0, rawWeight);
+  const step = params.stepKg && params.stepKg > 0 ? params.stepKg : 0.1;
+
+  // Round UP to the display grid, then verify against the forward scorer
+  let candidate = Number((Math.ceil((adjusted - 1e-9) / step) * step).toFixed(2));
+  for (let i = 0; i < 40; i++) {
+    const check = calculateExerciseRank({
+      weightKg: candidate,
+      reps: clampedReps,
+      bodyweightKg: bw,
+      sex: params.sex,
+      standard: std,
+    });
+    if (check.rating >= targetSr) return Number(candidate.toFixed(1));
+    candidate = Number((candidate + step).toFixed(2));
+  }
+  return Number(candidate.toFixed(1));
+}
+
+export function calculateVerifiedNextTarget(params: {
+  currentRating: number;
+  nextThresholdRating: number;
+  reps: number;
+  bodyweightKg: number;
+  sex: RankingSex;
+  standard?: ExerciseRankStandard;
+  unit?: 'kg' | 'lbs';
+}): {
+  targetWeightKg: number;
+  targetDisplayValue: number;
+  unit: 'kg' | 'lbs';
+  achievedRating: number;
+} | null {
+  if (params.currentRating >= MAX_LEGIT_GSR || params.nextThresholdRating <= params.currentRating) {
+    return null;
+  }
+  const unit = params.unit ?? 'kg';
+  const stepKg = unit === 'lbs' ? 1 / 2.2046226218 : 0.1;
+  const targetWeightKg = calculateTargetWeightForRating({
+    targetRating: params.nextThresholdRating,
+    reps: params.reps,
+    bodyweightKg: params.bodyweightKg,
+    sex: params.sex,
+    standard: params.standard,
+    stepKg,
+  });
+  let targetDisplayValue =
+    unit === 'lbs'
+      ? Math.ceil(targetWeightKg * 2.2046226218)
+      : Number(targetWeightKg.toFixed(1));
+  let finalKg = unit === 'lbs' ? Number((targetDisplayValue / 2.2046226218).toFixed(2)) : targetDisplayValue;
+  let achieved = calculateExerciseRank({
+    weightKg: finalKg,
+    reps: params.reps,
+    bodyweightKg: params.bodyweightKg,
+    sex: params.sex,
+    standard: params.standard,
+  }).rating;
+
+  for (let i = 0; i < 15 && achieved < params.nextThresholdRating; i++) {
+    targetDisplayValue = unit === 'lbs' ? targetDisplayValue + 1 : Number((targetDisplayValue + 0.1).toFixed(1));
+    finalKg = unit === 'lbs' ? Number((targetDisplayValue / 2.2046226218).toFixed(2)) : targetDisplayValue;
+    achieved = calculateExerciseRank({
+      weightKg: finalKg,
+      reps: params.reps,
+      bodyweightKg: params.bodyweightKg,
+      sex: params.sex,
+      standard: params.standard,
+    }).rating;
+  }
+
+  return {
+    targetWeightKg: finalKg,
+    targetDisplayValue,
+    unit,
+    achievedRating: achieved,
+  };
 }
 
 /**

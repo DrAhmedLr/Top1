@@ -1,11 +1,13 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, or } from 'drizzle-orm';
 import {
   buildAthleteDossier,
+  COMPETITIVE_CHALLENGE_METRICS,
   currentAdaptivePlans,
   datedProgram,
   dayInZone,
   evaluate,
   overallPerformance,
+  withPerformanceProfile,
   type AthleteDossier,
   type Demographics,
   type ExerciseDefinition,
@@ -25,15 +27,27 @@ import {
   customExerciseOntology,
   metricObservations,
   personalWorkspaces,
+  publicDuels,
   trainingLedgerEvents,
   users,
   wearableSnapshots,
 } from '../db/schema.js';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type DbExecutor = AppDatabase | any;
 export type UserRow = typeof users.$inferSelect;
+
+export interface CoverageSummary {
+  measuredAxes: string[];
+  coverageCount: number;
+  totalAxes: number;
+  isProvisional: boolean;
+}
 
 export interface UserTop1Context {
   profile: Demographics;
+  isYouthProfile: boolean;
+  cohortEligibilityNote: string | null;
   timeZone: string;
   today: string;
   observations: Observation[];
@@ -48,8 +62,10 @@ export interface UserTop1Context {
 }
 
 export function userToDemographics(user: UserRow): Demographics {
+  const rawAge = Math.round(user.age || 25);
   return {
-    age: Math.max(18, Math.min(120, Math.round(user.age || 25))),
+    // Keep adult demographics bounded for engine validation while exposing isYouthProfile separately
+    age: rawAge < 18 ? 18 : Math.min(120, rawAge),
     sex: user.rankingSex === 'Female' ? 'female' : 'male',
     weight: user.bodyweightKg > 25 ? user.bodyweightKg : 75,
     height: user.heightCm >= 100 ? user.heightCm : 175,
@@ -100,11 +116,15 @@ function safeJson<T>(raw: string | null | undefined, fallback: T): T {
 }
 
 export async function loadUserTop1Context(
-  db: AppDatabase,
+  db: DbExecutor,
   user: UserRow,
   asOf = new Date()
 ): Promise<UserTop1Context> {
   const profile = userToDemographics(user);
+  const isYouthProfile = Math.round(user.age || 25) < 18;
+  const cohortEligibilityNote = isYouthProfile
+    ? 'Published adult cohort references apply from age 18+. Your personal records, workout logs, and training progression are tracked normally.'
+    : null;
   const timeZone = user.timeZone || 'UTC';
   const today = dayInZone(asOf, timeZone);
 
@@ -140,22 +160,28 @@ export async function loadUserTop1Context(
       .orderBy(asc(coachDecisions.createdAt)),
   ]);
 
-  const observations: Observation[] = obsRows.map((row) => ({
-    id: row.id,
-    sequence: row.sequence,
-    metricId: row.metricId,
-    value: row.cleared ? null : row.value,
-    cleared: row.cleared,
-    recordedAt: row.recordedAt,
-    measuredAt: row.measuredAt ?? undefined,
-    method: (row.method ?? undefined) as Observation['method'],
-    exerciseMode: (row.exerciseMode ?? undefined) as Observation['exerciseMode'],
-    protocol: safeJson(row.protocolJson, undefined),
-    window: safeJson(row.windowJson, undefined),
-    derivation: safeJson(row.derivationJson, undefined),
-    ageAtMeasurement: row.ageAtMeasurement ?? undefined,
-    source: row.source,
-  }));
+  const bodyWeightByObsId = new Map<string, number>();
+  const observations: Observation[] = obsRows.map((row: typeof metricObservations.$inferSelect) => {
+    if (row.bodyWeightKg != null) bodyWeightByObsId.set(row.id, row.bodyWeightKg);
+    return {
+      id: row.id,
+      sequence: row.sequence,
+      metricId: row.metricId,
+      value: row.cleared ? null : row.value,
+      cleared: row.cleared,
+      recordedAt: row.recordedAt,
+      measuredAt: row.measuredAt ?? undefined,
+      method: (row.method ?? undefined) as Observation['method'],
+      exerciseMode: (row.exerciseMode ?? undefined) as Observation['exerciseMode'],
+      protocol: safeJson(row.protocolJson, undefined),
+      window: safeJson(row.windowJson, undefined),
+      derivation: safeJson(row.derivationJson, undefined),
+      ageAtMeasurement: row.ageAtMeasurement != null && row.ageAtMeasurement >= 18
+        ? row.ageAtMeasurement
+        : undefined,
+      source: row.source,
+    };
+  });
 
   // Derive latest values + details map per metric (respecting cleared markers)
   const values: Values = {};
@@ -170,19 +196,39 @@ export async function loadUserTop1Context(
       if (obs.method) d.method = obs.method;
       if (obs.measuredAt) d.measuredAt = obs.measuredAt;
       if (obs.source) d.source = obs.source;
-      if (obs.ageAtMeasurement !== undefined) d.ageAtMeasurement = obs.ageAtMeasurement;
+      if (obs.ageAtMeasurement !== undefined && obs.ageAtMeasurement >= 18) {
+        d.ageAtMeasurement = obs.ageAtMeasurement;
+      }
       if (obs.exerciseMode) d.exerciseMode = obs.exerciseMode;
       if (obs.protocol) d.protocol = obs.protocol;
       if (obs.window) d.window = obs.window;
       if (obs.derivation) d.derivation = obs.derivation;
-      details[obs.metricId] = d;
+      const savedBw = bodyWeightByObsId.get(obs.id);
+      if (
+        !isYouthProfile &&
+        COMPETITIVE_CHALLENGE_METRICS.has(obs.metricId) &&
+        savedBw != null &&
+        !d.derivation?.bodyWeightKg &&
+        !d.protocol?.bodyWeightKg
+      ) {
+        try {
+          details[obs.metricId] = withPerformanceProfile(obs.metricId, d, {
+            ...profile,
+            weight: savedBw,
+          });
+        } catch {
+          details[obs.metricId] = d;
+        }
+      } else {
+        details[obs.metricId] = d;
+      }
     }
   }
 
   const baseWs = defaultWorkspaceForUser(user);
   const storedWs = wsRows[0] ? safeJson<Partial<PersonalWorkspace>>(wsRows[0].workspaceJson, {}) : {};
   const decisionHistory = decRows
-    .map((r) => {
+    .map((r: typeof coachDecisions.$inferSelect) => {
       const parsed = safeJson<{
         id: string;
         modelVersion?: string;
@@ -231,7 +277,7 @@ export async function loadUserTop1Context(
         undoneAt: r.undoneAt ?? undefined,
       };
     })
-    .filter((x): x is NonNullable<typeof x> => x !== null);
+    .filter((x: unknown): x is NonNullable<typeof x> => x !== null);
 
   const workspace: PersonalWorkspace = {
     version: 1,
@@ -244,7 +290,7 @@ export async function loadUserTop1Context(
     },
   };
 
-  const trainingEvents: TrainingEvent[] = ledgerRows.map((r) => ({
+  const trainingEvents: TrainingEvent[] = ledgerRows.map((r: typeof trainingLedgerEvents.$inferSelect) => ({
     version: 1,
     id: r.entityId,
     requestId: r.id,
@@ -259,7 +305,7 @@ export async function loadUserTop1Context(
     data: safeJson(r.dataJson, {} as TrainingEvent['data']),
   }));
 
-  const wearableHistory: WearableDailySnapshot[] = wearRows.map((w) => ({
+  const wearableHistory: WearableDailySnapshot[] = wearRows.map((w: typeof wearableSnapshots.$inferSelect) => ({
     date: w.dateIso,
     source: w.source as WearableSource,
     hrvRmssdMs: w.hrvRmssdMs ?? undefined,
@@ -275,8 +321,8 @@ export async function loadUserTop1Context(
   }));
 
   const customExercises: ExerciseDefinition[] = customRows
-    .map((r) => safeJson<ExerciseDefinition | null>(r.definitionJson, null))
-    .filter((x): x is ExerciseDefinition => x !== null);
+    .map((r: typeof customExerciseOntology.$inferSelect) => safeJson<ExerciseDefinition | null>(r.definitionJson, null))
+    .filter((x: ExerciseDefinition | null): x is ExerciseDefinition => x !== null);
 
   const dossier = buildAthleteDossier({
     owner: user.id,
@@ -306,6 +352,8 @@ export async function loadUserTop1Context(
 
   return {
     profile,
+    isYouthProfile,
+    cohortEligibilityNote,
     timeZone,
     today,
     observations,
@@ -320,40 +368,106 @@ export async function loadUserTop1Context(
   };
 }
 
-export async function syncUserTop1Standings(db: AppDatabase, user: UserRow) {
+export async function syncActiveDuelsForUser(
+  db: DbExecutor,
+  userId: string,
+  latestValues: Values
+): Promise<number> {
+  const rows: Array<typeof publicDuels.$inferSelect> = await db
+    .select()
+    .from(publicDuels)
+    .where(
+      and(
+        isNull(publicDuels.revokedAt),
+        or(
+          eq(publicDuels.creatorUserId, userId),
+          eq(publicDuels.challengerUserId, userId)
+        )
+      )
+    );
+  const now = new Date().toISOString();
+  let updated = 0;
+  for (const duel of rows) {
+    const val = latestValues[duel.metricId];
+    if (typeof val !== 'number' || !Number.isFinite(val)) continue;
+    const rounded = Number(val.toFixed(3));
+    if (duel.creatorUserId === userId && duel.creatorCurrentValue !== rounded) {
+      await db
+        .update(publicDuels)
+        .set({ creatorCurrentValue: rounded, updatedAt: now })
+        .where(eq(publicDuels.id, duel.id));
+      updated += 1;
+    } else if (
+      duel.challengerUserId === userId &&
+      duel.challengerCurrentValue !== rounded
+    ) {
+      await db
+        .update(publicDuels)
+        .set({ challengerCurrentValue: rounded, updatedAt: now })
+        .where(eq(publicDuels.id, duel.id));
+      updated += 1;
+    }
+  }
+  return updated;
+}
+
+export async function syncUserTop1Standings(
+  db: DbExecutor,
+  user: UserRow,
+  options?: { fallbackRankLabel?: string }
+) {
   const ctx = await loadUserTop1Context(db, user);
+  await syncActiveDuelsForUser(db, user.id, ctx.values);
   const overall = overallPerformance(ctx.values, ctx.details, ctx.profile);
-  const scientific = evaluate(ctx.values, ctx.profile, ctx.details);
+  const scientific = ctx.isYouthProfile
+    ? { ...evaluate({}, ctx.profile, {}), ready: false, modelScore: 0 }
+    : evaluate(ctx.values, ctx.profile, ctx.details);
   const pct = overall.overall?.percent ?? null;
   const badge = topPercentToBadge(pct);
+  const measuredAxes = overall.areas.filter((a) => a.tests.length > 0).map((a) => a.area);
+  const coverageSummary: CoverageSummary = {
+    measuredAxes,
+    coverageCount: measuredAxes.length,
+    totalAxes: 4,
+    isProvisional: measuredAxes.length < 4,
+  };
+
+  // Never clobber a valid exercise rank back to 'Unranked' when no TOP1 benchmark observations exist
+  const nextPeakRank =
+    pct !== null
+      ? badge.topLabel
+      : options?.fallbackRankLabel ??
+        (user.peakAverageRating > 0 && user.peakAverageRank !== 'Unranked'
+          ? user.peakAverageRank
+          : 'Unranked');
 
   await db
     .update(users)
     .set({
       overallTopPercent: pct,
-      overallTierLabel: badge.topLabel,
-      scientificModelScore: scientific.ready ? Number(scientific.modelScore.toFixed(1)) : null,
-      peakAverageRank: badge.topLabel,
-      peakAverageRating: Math.max(user.peakAverageRating, topPercentToRating(pct)),
+      overallTierLabel: pct !== null ? badge.topLabel : 'Unranked',
+      scientificModelScore: !ctx.isYouthProfile && scientific.ready ? Number(scientific.modelScore.toFixed(1)) : null,
+      peakAverageRank: nextPeakRank,
+      peakAverageRating: Math.max(user.peakAverageRating, pct !== null ? topPercentToRating(pct) : 0),
       updatedAt: new Date().toISOString(),
     })
     .where(eq(users.id, user.id));
 
-  return { overall, scientific, badge };
+  return { overall, scientific, badge, coverageSummary, isYouthProfile: ctx.isYouthProfile, cohortEligibilityNote: ctx.cohortEligibilityNote };
 }
 
-export async function nextObservationSequence(db: AppDatabase, userId: string): Promise<number> {
-  const rows = await db
+export async function nextObservationSequence(db: DbExecutor, userId: string): Promise<number> {
+  const rows: Array<{ seq: number }> = await db
     .select({ seq: metricObservations.sequence })
     .from(metricObservations)
     .where(eq(metricObservations.userId, userId));
-  return rows.reduce((max, r) => Math.max(max, r.seq), 0) + 1;
+  return rows.reduce((max: number, r: { seq: number }) => Math.max(max, r.seq), 0) + 1;
 }
 
-export async function nextLedgerSequence(db: AppDatabase, userId: string): Promise<number> {
-  const rows = await db
+export async function nextLedgerSequence(db: DbExecutor, userId: string): Promise<number> {
+  const rows: Array<{ seq: number }> = await db
     .select({ seq: trainingLedgerEvents.sequence })
     .from(trainingLedgerEvents)
     .where(eq(trainingLedgerEvents.userId, userId));
-  return rows.reduce((max, r) => Math.max(max, r.seq), 0) + 1;
+  return rows.reduce((max: number, r: { seq: number }) => Math.max(max, r.seq), 0) + 1;
 }

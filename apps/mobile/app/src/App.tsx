@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -15,14 +15,15 @@ import {
   useFonts,
 } from '@expo-google-fonts/figtree';
 import { TRPCProvider, trpc } from './api/trpc';
-import { CUSTOM_FONT_ASSETS } from './assets/v3AssetRegistry';
 import { AlertProvider, AppButton, AppText } from './components/ui';
+import { ActiveWorkoutSheet } from './components/workout/ActiveWorkoutSheet';
 import { LocaleProvider, useLocale } from './i18n/LocaleProvider';
 import { AuthNavigator } from './navigation/AuthNavigator';
 import { linkingConfig } from './navigation/linking';
 import { MainNavigator } from './navigation/MainNavigator';
 import { useAppStore } from './stores/appStore';
 import { useAuthStore } from './stores/authStore';
+import { useWorkoutStore } from './stores/workoutStore';
 import { ThemeProvider, useTheme } from './theme/ThemeProvider';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -46,7 +47,7 @@ class AppErrorBoundary extends React.Component<
         <View
           style={{
             flex: 1,
-            backgroundColor: '#0F0A18',
+            backgroundColor: '#0B0D12',
             alignItems: 'center',
             justifyContent: 'center',
             padding: 24,
@@ -54,7 +55,7 @@ class AppErrorBoundary extends React.Component<
           }}
         >
           <AppText size="xl" weight="black" tone="constant">
-            TOP1% Recovery Mode
+            TOP1.Fit Recovery Mode
           </AppText>
           <AppText size="sm" tone="sub" align="center">
             {this.state.message}
@@ -75,29 +76,41 @@ function InnerApp() {
   const { setLocale } = useLocale();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isHydrated = useAuthStore((s) => s.isHydrated);
+  const passwordResetMode = useAuthStore((s) => s.passwordResetMode);
+  const setPasswordResetMode = useAuthStore((s) => s.setPasswordResetMode);
   const setUser = useAuthStore((s) => s.setUser);
+  const completedGuestWorkout = useAuthStore((s) => s.onboardingDraft.completedGuestWorkout);
+  const resetOnboardingDraft = useAuthStore((s) => s.resetOnboardingDraft);
+  const resetSession = useWorkoutStore((s) => s.resetSession);
   const serverStatus = useAppStore((s) => s.serverStatus);
+  const utils = trpc.useUtils();
   const [bootTimedOut, setBootTimedOut] = useState(false);
-  const [forcePasswordResetRoute, setForcePasswordResetRoute] = useState(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
-    return window.location.pathname === '/new-password';
-  });
-
-  useEffect(() => {
-    if (!forcePasswordResetRoute || !isHydrated) return;
-    if (isAuthenticated) {
-      void useAuthStore.getState().clearSession();
-    }
-  }, [forcePasswordResetRoute, isHydrated, isAuthenticated]);
+  const clearedForResetRef = useRef(false);
+  const syncedTzRef = useRef(false);
+  const syncingGuestWorkoutRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const isResetPath = window.location.pathname === '/new-password';
+    if (isResetPath) {
+      setPasswordResetMode(true);
+    }
     const onPopState = () => {
-      setForcePasswordResetRoute(window.location.pathname === '/new-password');
+      const active = window.location.pathname === '/new-password';
+      setPasswordResetMode(active);
+      if (!active) clearedForResetRef.current = false;
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [setPasswordResetMode]);
+
+  useEffect(() => {
+    if (!passwordResetMode || !isHydrated) return;
+    if (isAuthenticated && !clearedForResetRef.current) {
+      clearedForResetRef.current = true;
+      void useAuthStore.getState().clearSession();
+    }
+  }, [passwordResetMode, isHydrated, isAuthenticated]);
 
   const [fontsLoaded, fontError] = useFonts({
     Figtree_400Regular,
@@ -106,13 +119,8 @@ function InnerApp() {
     Figtree_700Bold,
     Figtree_800ExtraBold,
     Figtree_900Black,
-    PoppinsSemiBold: CUSTOM_FONT_ASSETS.PoppinsSemiBold,
-    PoppinsBold: CUSTOM_FONT_ASSETS.PoppinsBold,
-    RobotoMonoMedium: CUSTOM_FONT_ASSETS.RobotoMonoMedium,
-    RobotoMonoBold: CUSTOM_FONT_ASSETS.RobotoMonoBold,
   });
 
-  // Never trap the user on an infinite spinner if fonts or storage fail to load
   useEffect(() => {
     const t = setTimeout(() => {
       setBootTimedOut(true);
@@ -125,11 +133,60 @@ function InnerApp() {
 
   const fontsReady = fontsLoaded || Boolean(fontError) || bootTimedOut;
 
-  // Refresh profile on boot when authenticated
   const meQuery = trpc.user.me.useQuery(undefined, {
-    enabled: isHydrated && isAuthenticated,
+    enabled: isHydrated && isAuthenticated && !passwordResetMode,
     retry: false,
   });
+  const updateTzMutation = trpc.user.updateProfile.useMutation();
+  const syncGuestPostMutation = trpc.post.create.useMutation();
+
+  useEffect(() => {
+    if (
+      !isHydrated ||
+      !isAuthenticated ||
+      passwordResetMode ||
+      !completedGuestWorkout ||
+      completedGuestWorkout.exercises.length === 0 ||
+      syncingGuestWorkoutRef.current === completedGuestWorkout.clientSessionId
+    ) {
+      return;
+    }
+    syncingGuestWorkoutRef.current = completedGuestWorkout.clientSessionId;
+    void syncGuestPostMutation
+      .mutateAsync({
+        clientSessionId: completedGuestWorkout.clientSessionId,
+        title: completedGuestWorkout.title,
+        caption: '',
+        notes: '',
+        durationSeconds: completedGuestWorkout.durationSeconds,
+        visibility: 'private',
+        startedAt: completedGuestWorkout.startedAt,
+        exercises: completedGuestWorkout.exercises,
+      })
+      .then(() => {
+        resetSession();
+        resetOnboardingDraft();
+        void utils.post.myHistory.invalidate();
+        void utils.post.getPreviousSets.invalidate();
+        void utils.top1.getOverview.invalidate();
+        void utils.physiology.getBodyReport.invalidate();
+        void utils.duel.listMine.invalidate();
+        void utils.gamification.getWeeklyReport.invalidate();
+        void utils.user.me.invalidate();
+      })
+      .catch(() => {
+        // Keep completedGuestWorkout in onboardingDraft so a retry/reload can persist it safely
+        syncingGuestWorkoutRef.current = null;
+      });
+  }, [
+    isHydrated,
+    isAuthenticated,
+    passwordResetMode,
+    completedGuestWorkout,
+    resetSession,
+    resetOnboardingDraft,
+    utils,
+  ]);
 
   useEffect(() => {
     if (meQuery.data) {
@@ -139,6 +196,17 @@ function InnerApp() {
       }
       if (meQuery.data.language === 'en' || meQuery.data.language === 'fr' || meQuery.data.language === 'ar') {
         void setLocale(meQuery.data.language);
+      }
+      if (!syncedTzRef.current && (!meQuery.data.timeZone || meQuery.data.timeZone === 'UTC')) {
+        try {
+          const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          if (browserTz && browserTz !== 'UTC') {
+            syncedTzRef.current = true;
+            updateTzMutation.mutate({ timeZone: browserTz });
+          }
+        } catch {
+          // Ignore unavailable Intl timezone
+        }
       }
     }
   }, [meQuery.data, setUser, setThemeById, setLocale]);
@@ -196,7 +264,10 @@ function InnerApp() {
         </View>
       ) : null}
       <NavigationContainer theme={navTheme} linking={linkingConfig}>
-        {isAuthenticated && !forcePasswordResetRoute ? <MainNavigator /> : <AuthNavigator />}
+        <View style={{ flex: 1 }}>
+          {isAuthenticated && !passwordResetMode ? <MainNavigator /> : <AuthNavigator />}
+          <ActiveWorkoutSheet />
+        </View>
       </NavigationContainer>
     </View>
   );
