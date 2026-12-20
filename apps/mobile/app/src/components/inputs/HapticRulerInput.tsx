@@ -74,6 +74,8 @@ export function HapticRulerInput({
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const isHoldingRef = useRef(false);
+  const suppressPressUntilRef = useRef(0);
   const [rulerWidth, setRulerWidth] = useState(300);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -123,23 +125,28 @@ export function HapticRulerInput({
   };
 
   const nudge = (deltaSteps: number) => {
-    const nextIdx = Math.max(0, Math.min(totalSteps, lastIdxRef.current + deltaSteps));
-    if (nextIdx === lastIdxRef.current) return;
+    const baseIdx = isHoldingRef.current ? lastIdxRef.current : currentIdx;
+    const nextIdx = Math.max(0, Math.min(totalSteps, baseIdx + deltaSteps));
+    if (nextIdx === baseIdx) return;
+    lastIdxRef.current = baseIdx;
     ignoreScrollUntilRef.current = Date.now() + 360;
     isUserScrollingRef.current = false;
     emitIndex(nextIdx, true);
     scrollRef.current?.scrollTo({ x: nextIdx * TICK_GAP, animated: false });
   };
 
-  const startHold = (deltaSteps: number) => {
+  const handleStepPress = (deltaSteps: number) => {
+    if (Date.now() < suppressPressUntilRef.current) return;
     nudge(deltaSteps);
-    if (holdDelayRef.current) clearTimeout(holdDelayRef.current);
+  };
+
+  const startContinuousHold = (deltaSteps: number) => {
+    isHoldingRef.current = true;
+    nudge(deltaSteps);
     if (holdTimerRef.current) clearInterval(holdTimerRef.current);
-    holdDelayRef.current = setTimeout(() => {
-      holdTimerRef.current = setInterval(() => {
-        nudge(deltaSteps);
-      }, 95);
-    }, 360);
+    holdTimerRef.current = setInterval(() => {
+      nudge(deltaSteps);
+    }, 90);
   };
 
   const stopHold = () => {
@@ -150,6 +157,10 @@ export function HapticRulerInput({
     if (holdTimerRef.current) {
       clearInterval(holdTimerRef.current);
       holdTimerRef.current = null;
+    }
+    if (isHoldingRef.current) {
+      isHoldingRef.current = false;
+      suppressPressUntilRef.current = Date.now() + 260;
     }
   };
 
@@ -182,7 +193,11 @@ export function HapticRulerInput({
       {/* Big Numeral Readout with Circular - / + Buttons */}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
         <Pressable
-          onPressIn={() => startHold(-1)}
+          accessibilityRole="button"
+          accessibilityLabel="Decrease"
+          onPress={() => handleStepPress(-1)}
+          onLongPress={() => startContinuousHold(-1)}
+          delayLongPress={300}
           onPressOut={stopHold}
           hitSlop={8}
           style={({ pressed }) => ({
@@ -270,7 +285,11 @@ export function HapticRulerInput({
         )}
 
         <Pressable
-          onPressIn={() => startHold(1)}
+          accessibilityRole="button"
+          accessibilityLabel="Increase"
+          onPress={() => handleStepPress(1)}
+          onLongPress={() => startContinuousHold(1)}
+          delayLongPress={300}
           onPressOut={stopHold}
           hitSlop={8}
           style={({ pressed }) => ({

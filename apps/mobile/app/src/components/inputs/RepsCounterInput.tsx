@@ -35,6 +35,8 @@ export function RepsCounterInput({
   const valRef = useRef(value);
   const holdRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tickCountRef = useRef(0);
+  const isHoldingRef = useRef(false);
+  const suppressPressUntilRef = useRef(0);
 
   useEffect(() => {
     valRef.current = value;
@@ -47,13 +49,19 @@ export function RepsCounterInput({
   }, []);
 
   const applyDelta = (delta: number) => {
-    const next = Math.max(min, Math.min(max, Math.round(valRef.current + delta)));
-    if (next === valRef.current) return;
+    const base = isHoldingRef.current ? valRef.current : value;
+    const next = Math.max(min, Math.min(max, Math.round(base + delta)));
+    if (next === base) return;
     valRef.current = next;
     selectionHaptic();
     playSound('ruler_tick', 0.35);
     bump(1.13);
     onChange(next);
+  };
+
+  const handleStepPress = (delta: number) => {
+    if (Date.now() < suppressPressUntilRef.current) return;
+    applyDelta(delta);
   };
 
   const stopHold = () => {
@@ -62,9 +70,14 @@ export function RepsCounterInput({
       holdRef.current = null;
     }
     tickCountRef.current = 0;
+    if (isHoldingRef.current) {
+      isHoldingRef.current = false;
+      suppressPressUntilRef.current = Date.now() + 260;
+    }
   };
 
-  const startHold = (delta: number) => {
+  const startContinuousHold = (delta: number) => {
+    isHoldingRef.current = true;
     applyDelta(delta);
     tickCountRef.current = 1;
     const scheduleNext = () => {
@@ -94,7 +107,11 @@ export function RepsCounterInput({
       {/* Giant Counter + Circular - / + */}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 26 }}>
         <Pressable
-          onPressIn={() => startHold(-1)}
+          accessibilityRole="button"
+          accessibilityLabel="Decrease"
+          onPress={() => handleStepPress(-1)}
+          onLongPress={() => startContinuousHold(-1)}
+          delayLongPress={300}
           onPressOut={stopHold}
           style={({ pressed }) => ({
             width: 58,
@@ -156,7 +173,11 @@ export function RepsCounterInput({
         )}
 
         <Pressable
-          onPressIn={() => startHold(1)}
+          accessibilityRole="button"
+          accessibilityLabel="Increase"
+          onPress={() => handleStepPress(1)}
+          onLongPress={() => startContinuousHold(1)}
+          delayLongPress={300}
           onPressOut={stopHold}
           style={({ pressed }) => ({
             width: 58,
