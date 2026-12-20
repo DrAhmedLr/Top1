@@ -1,6 +1,7 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { ratingToRank } from '@apexlift/shared';
+import { withTransaction } from '../db/index.js';
 import {
   bodyMeasurements,
   dailyVaultClaims,
@@ -17,35 +18,62 @@ import {
 } from '../db/schema.js';
 import { generateId } from '../lib/auth.js';
 import { nextObservationSequence } from '../lib/top1Context.js';
+import {
+  localDayKey,
+  localIsoWeekKey,
+  localWeekDayKeys,
+  normalizeTimeZone,
+  questPeriodKey,
+} from '../services/calendarService.js';
 import { protectedProcedure, router } from '../trpc.js';
 
 export const gamificationRouter = router({
   getWeeklyReport: protectedProcedure.query(async ({ ctx }) => {
-    const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+    const nowDate = new Date();
+    const tz = normalizeTimeZone(ctx.user.timeZone);
+    const currentWeekKey = localIsoWeekKey(nowDate, tz);
+    const weekDayKeys = localWeekDayKeys(nowDate, tz);
+    const lookbackIso = new Date(nowDate.getTime() - 14 * 24 * 3600 * 1000).toISOString();
+
     const posts = await ctx.db
       .select()
       .from(workoutPosts)
-      .where(eq(workoutPosts.userId, ctx.user.id))
+      .where(and(eq(workoutPosts.userId, ctx.user.id), gte(workoutPosts.completedAt, lookbackIso)))
       .orderBy(desc(workoutPosts.completedAt));
 
-    const recent = posts.filter((p) => p.completedAt >= weekAgo);
-    const totalVolumeKg = recent.reduce((sum, p) => sum + p.totalVolumeKg, 0);
-    const totalSets = recent.reduce((sum, p) => sum + p.totalSets, 0);
+    const workoutDaysInTz = new Set(
+      posts.map((p) => localDayKey(new Date(p.completedAt), tz))
+    );
+    const thisWeekPosts = posts.filter(
+      (p) => localIsoWeekKey(new Date(p.completedAt), tz) === currentWeekKey
+    );
+    const distinctSessionDaysThisWeek = new Set(
+      thisWeekPosts.map((p) => localDayKey(new Date(p.completedAt), tz))
+    );
+    const totalVolumeKg = thisWeekPosts.reduce((sum, p) => sum + p.totalVolumeKg, 0);
+    const totalSets = thisWeekPosts.reduce((sum, p) => sum + p.totalSets, 0);
     const totalMinutes = Math.round(
-      recent.reduce((sum, p) => sum + p.durationSeconds, 0) / 60
+      thisWeekPosts.reduce((sum, p) => sum + p.durationSeconds, 0) / 60
     );
 
-    const days = Array.from({ length: 7 }, (_, i) => {
-      const dt = new Date(Date.now() - (6 - i) * 24 * 3600 * 1000);
-      const iso = dt.toISOString().slice(0, 10);
-      const label = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dt.getDay()];
-      const workedOut = posts.some((p) => p.completedAt.slice(0, 10) === iso);
-      return { iso, label, workedOut };
-    });
+    const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const days = weekDayKeys.map((iso, idx) => ({
+      iso,
+      label: dayLabels[idx],
+      workedOut: workoutDaysInTz.has(iso),
+    }));
+
+    const weeklyGoal = Math.max(1, ctx.user.weeklyWorkoutGoal || 4);
+    const sessionsThisWeek = distinctSessionDaysThisWeek.size;
 
     return {
-      workoutsCount: recent.length,
-      weeklyGoal: ctx.user.weeklyWorkoutGoal,
+      weekKey: currentWeekKey,
+      timeZone: tz,
+      workoutsCount: thisWeekPosts.length,
+      distinctDaysCount: sessionsThisWeek,
+      weeklyGoal,
+      remainingToWeeklyGoal: Math.max(0, weeklyGoal - sessionsThisWeek),
+      restDaysRespected: true,
       totalVolumeKg: Number(totalVolumeKg.toFixed(1)),
       totalSets,
       totalMinutes,
@@ -105,18 +133,22 @@ export const gamificationRouter = router({
     }),
 
   getQuests: protectedProcedure.query(async ({ ctx }) => {
+    const nowDate = new Date();
+    const tz = normalizeTimeZone(ctx.user.timeZone);
     const allQ = await ctx.db.select().from(quests);
     const uqRows = await ctx.db
       .select()
       .from(userQuests)
       .where(eq(userQuests.userId, ctx.user.id));
-    const uqMap = new Map(uqRows.map((u) => [u.questId, u]));
+    const uqMap = new Map(uqRows.map((u) => [`${u.questId}::${u.periodKey}`, u]));
 
     return allQ.map((q) => {
-      const uq = uqMap.get(q.id);
+      const periodKey = questPeriodKey(q.category, nowDate, tz);
+      const uq = uqMap.get(`${q.id}::${periodKey}`);
       const progress = Math.min(q.targetCount, uq?.progress ?? 0);
       return {
         ...q,
+        periodKey,
         progress,
         isCompleted: progress >= q.targetCount,
         isClaimed: Boolean(uq?.claimedAt),
@@ -129,36 +161,46 @@ export const gamificationRouter = router({
     .mutation(async ({ ctx, input }) => {
       const [q] = await ctx.db.select().from(quests).where(eq(quests.id, input.questId)).limit(1);
       if (!q) return { ok: false };
-      const now = new Date().toISOString();
-      const [uq] = await ctx.db
-        .select()
-        .from(userQuests)
-        .where(and(eq(userQuests.userId, ctx.user.id), eq(userQuests.questId, q.id)))
-        .limit(1);
-      if (!uq || uq.progress < q.targetCount || uq.claimedAt) return { ok: false };
+      const nowDate = new Date();
+      const now = nowDate.toISOString();
+      const periodKey = questPeriodKey(q.category, nowDate, ctx.user.timeZone);
 
-      // Atomic conditional update prevents concurrent double-claim
-      const claimed = await ctx.db
-        .update(userQuests)
-        .set({ claimedAt: now, updatedAt: now })
-        .where(and(eq(userQuests.id, uq.id), isNull(userQuests.claimedAt)))
-        .returning({ id: userQuests.id });
-      if (claimed.length === 0) return { ok: false };
+      return withTransaction(ctx.db, async (tx) => {
+        const [uq] = await tx
+          .select()
+          .from(userQuests)
+          .where(
+            and(
+              eq(userQuests.userId, ctx.user.id),
+              eq(userQuests.questId, q.id),
+              eq(userQuests.periodKey, periodKey)
+            )
+          )
+          .limit(1);
+        if (!uq || uq.progress < q.targetCount || uq.claimedAt) return { ok: false };
 
-      await ctx.db
-        .update(users)
-        .set({
-          experiencePoints: sql`${users.experiencePoints} + ${q.rewardXp}`,
-          credits: sql`${users.credits} + ${q.rewardCredits}`,
-          updatedAt: now,
-        })
-        .where(eq(users.id, ctx.user.id));
+        const claimed = await tx
+          .update(userQuests)
+          .set({ claimedAt: now, updatedAt: now })
+          .where(and(eq(userQuests.id, uq.id), isNull(userQuests.claimedAt)))
+          .returning({ id: userQuests.id });
+        if (claimed.length === 0) return { ok: false };
 
-      return { ok: true, rewardXp: q.rewardXp, rewardCredits: q.rewardCredits };
+        await tx
+          .update(users)
+          .set({
+            experiencePoints: sql`${users.experiencePoints} + ${q.rewardXp}`,
+            credits: sql`${users.credits} + ${q.rewardCredits}`,
+            updatedAt: now,
+          })
+          .where(eq(users.id, ctx.user.id));
+
+        return { ok: true, rewardXp: q.rewardXp, rewardCredits: q.rewardCredits };
+      });
     }),
 
   getDailyVaultStatus: protectedProcedure.query(async ({ ctx }) => {
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = localDayKey(new Date(), ctx.user.timeZone);
     const [claim] = await ctx.db
       .select()
       .from(dailyVaultClaims)
@@ -175,50 +217,53 @@ export const gamificationRouter = router({
   }),
 
   claimDailyVault: protectedProcedure.mutation(async ({ ctx }) => {
-    const now = new Date().toISOString();
-    const todayIso = now.slice(0, 10);
+    const nowDate = new Date();
+    const now = nowDate.toISOString();
+    const todayIso = localDayKey(nowDate, ctx.user.timeZone);
     const streakBonus = Math.min(60, ctx.user.streaks * 5);
     const rewardCredits = 50 + streakBonus;
     const rewardXp = 40 + Math.min(40, ctx.user.streaks * 4);
 
     try {
-      const inserted = await ctx.db
-        .insert(dailyVaultClaims)
-        .values({
-          id: generateId('dvc'),
-          userId: ctx.user.id,
-          dateIso: todayIso,
+      return await withTransaction(ctx.db, async (tx) => {
+        const inserted = await tx
+          .insert(dailyVaultClaims)
+          .values({
+            id: generateId('dvc'),
+            userId: ctx.user.id,
+            dateIso: todayIso,
+            rewardCredits,
+            rewardXp,
+            claimedAt: now,
+          })
+          .onConflictDoNothing()
+          .returning({ id: dailyVaultClaims.id });
+
+        if (inserted.length === 0) {
+          return { ok: false, alreadyClaimed: true, rewardCredits: 0, rewardXp: 0, credits: ctx.user.credits };
+        }
+
+        const [updated] = await tx
+          .update(users)
+          .set({
+            credits: sql`${users.credits} + ${rewardCredits}`,
+            experiencePoints: sql`${users.experiencePoints} + ${rewardXp}`,
+            updatedAt: now,
+          })
+          .where(eq(users.id, ctx.user.id))
+          .returning({ credits: users.credits });
+
+        return {
+          ok: true,
+          alreadyClaimed: false,
           rewardCredits,
           rewardXp,
-          claimedAt: now,
-        })
-        .onConflictDoNothing()
-        .returning({ id: dailyVaultClaims.id });
-
-      if (inserted.length === 0) {
-        return { ok: false, alreadyClaimed: true, rewardCredits: 0, rewardXp: 0, credits: ctx.user.credits };
-      }
+          credits: updated?.credits ?? ctx.user.credits + rewardCredits,
+        };
+      });
     } catch {
       return { ok: false, alreadyClaimed: true, rewardCredits: 0, rewardXp: 0, credits: ctx.user.credits };
     }
-
-    const [updated] = await ctx.db
-      .update(users)
-      .set({
-        credits: sql`${users.credits} + ${rewardCredits}`,
-        experiencePoints: sql`${users.experiencePoints} + ${rewardXp}`,
-        updatedAt: now,
-      })
-      .where(eq(users.id, ctx.user.id))
-      .returning({ credits: users.credits });
-
-    return {
-      ok: true,
-      alreadyClaimed: false,
-      rewardCredits,
-      rewardXp,
-      credits: updated?.credits ?? ctx.user.credits + rewardCredits,
-    };
   }),
 
   listFeatureRequests: protectedProcedure.query(async ({ ctx }) => {

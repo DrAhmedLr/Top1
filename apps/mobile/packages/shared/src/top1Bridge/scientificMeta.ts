@@ -1,4 +1,4 @@
-import type { Metric } from '@top1/engine';
+import { benchmarkEvidence, type Metric } from '@top1/engine';
 
 export type EvidenceTier = 'peer_reviewed' | 'consensus' | 'personal';
 
@@ -10,51 +10,45 @@ export interface MetricEvidenceClassification {
 }
 
 /**
- * Classifies every Top1.Fit metric honestly using its canonical `proofData.study`
- * and `archived` / `scoringEligible` metadata — distinguishing peer-reviewed
- * clinical/cohort benchmarks from athletic consensus standards & personal anchors.
+ * Classifies every Top1.Fit metric strictly using canonical `lib/benchmarkCoverage.ts`.
+ * Only the 3 active metrics with published cohort references (VO2 max, Grip Strength, CMJ)
+ * receive the PUBLISHED REFERENCE badge; game challenges and personal tracking metrics are
+ * labeled honestly so product milestones are never confused with population percentiles.
  */
-export function classifyMetricEvidence(metric: Pick<Metric, 'id' | 'archived' | 'proofData'>): MetricEvidenceClassification {
-  const study = metric.proofData?.study ?? '';
-  const lower = study.toLowerCase();
-
+export function classifyMetricEvidence(metric: Metric): MetricEvidenceClassification {
   if (metric.archived) {
     return {
       tier: 'personal',
       badgeLabel: 'EXPERIMENTAL',
       color: '#F59E0B',
-      summary: study || 'Archived / experimental tracking metric (excluded from official TOP1% score).',
+      summary: metric.proofData?.study || 'Archived / experimental tracking metric (excluded from TOP1% standing).',
     };
   }
 
-  if (
-    lower.includes('no calibrated cohort') ||
-    lower.includes('illustrative game anchor') ||
-    lower.includes('candidate test') ||
-    lower.includes('no validated')
-  ) {
+  const ev = benchmarkEvidence(metric);
+  if (ev.kind === 'published') {
     return {
-      tier: 'consensus',
-      badgeLabel: 'CONSENSUS-BACKED',
-      color: '#A855F7',
-      summary: 'Athletic consensus standard & standardized personal progression benchmark.',
+      tier: 'peer_reviewed',
+      badgeLabel: 'PUBLISHED REFERENCE',
+      color: '#38BDF8',
+      summary: `${ev.cohort}. ${ev.precision}`,
     };
   }
 
-  if (lower.startsWith('unverified reference label:')) {
+  if (ev.kind === 'challenge') {
     return {
       tier: 'consensus',
-      badgeLabel: 'CONSENSUS-BACKED',
+      badgeLabel: 'TOP1 CHALLENGE',
       color: '#A855F7',
-      summary: study.replace(/^Unverified reference label:\s*/i, '') + ' (community / consensus norm).',
+      summary: ev.precision,
     };
   }
 
   return {
-    tier: 'peer_reviewed',
-    badgeLabel: 'SCIENCE-BACKED',
-    color: '#38BDF8',
-    summary: study || 'Peer-reviewed clinical or published cohort reference.',
+    tier: 'personal',
+    badgeLabel: 'PERSONAL TRACKING',
+    color: '#94A3B8',
+    summary: ev.precision,
   };
 }
 

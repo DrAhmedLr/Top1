@@ -1,8 +1,82 @@
 import LanguageToggle from '@/components/LanguageToggle';
-import {SUPPORT_EMAIL,SUPPORT_HREF} from '@/lib/site';
-import {getTranslations} from '@/lib/localeServer';
+import { SUPPORT_EMAIL, SUPPORT_HREF } from '@/lib/site';
+import { getTranslations } from '@/lib/localeServer';
 import Link from 'next/link';
-export const metadata={title:'Data & privacy · TOP1',description:'How TOP1 stores measurements, accounts and public snapshots.',alternates:{canonical:'https://top1.fit/privacy'}};
-export default async function Privacy(){
- const {t:tr}=await getTranslations();
-return <main className="privacy-page"><div className="page-language"><LanguageToggle/></div><Link href="/" className="brand">{tr("TOP1")}</Link><span className="eyebrow">{tr("YOUR DATA, YOUR CHOICE")}</span><h1>{tr("Data & privacy.")}</h1><section className="card"><h2>{tr("On your device")}</h2><p>{tr("Signed-out personal measurements are stored in this browser. Other people using the same browser profile may be able to access them. Demo measurements stay separate from personal account imports. Starting a fresh local profile replaces the local working profile. Browser-data controls export guest history and routine drafts or explicitly delete the guest records in this browser. Saved account data and account-scoped drafts are separate.")}</p></section><section className="card"><h2>{tr("Your account")}</h2><p>{tr("Supabase manages email-and-password authentication and stores account profiles and measurement history. Passwords are handled by Supabase Auth; they are not stored in your measurement profile. Signing in offers a review of any guest profile. Measurements are imported only after you choose to import them. Profiles default to private.")}</p><p>{tr("Raw measurement logs and import receipts are restricted to their account owner. Measurement clearing adds a history marker; it does not erase earlier observations. Signing out clears cloud measurements from the active dashboard and does not copy them into guest storage. Account exports include saved observations and metadata, assessment records, import receipts and routine history. You can delete selected measurement history after signing in again; this also removes derived assessment summaries and disables public sharing. Account deletion is offered when the secure server or authenticated account-deletion function is available. It requires confirmation and a recent sign-in. Live deletion does not erase third-party copies or provider backups; backup retention has not been independently verified. Unsaved account drafts may remain in this browser, scoped to that account, until you save or discard them. Other people with access to the same browser profile may access local storage.")}</p></section><section className="card"><h2>{tr("Public snapshots")}</h2><p>{tr("Publishing a profile shares its username, age cohort, coverage and model aggregates. Reference sex and body size are optional public fields; review the preview before publishing. Raw measurement logs remain private. A signed snapshot attests calculation by TOP1, not independent verification of the input measurements.")}</p><p>{tr("Switching back to private blocks new public-page and social-card requests. People and social networks may retain copies or images already saved.")}</p></section><section className="card"><h2>{tr("Guided goals and forecasts")}</h2><p>{tr("TOP1 compares your saved goal with dated tests and logged workouts. Your account keeps the forecast issued before the result. In Program, you can share future forecasts, outcomes and workout completion to improve group estimates. The admin can see per-metric totals, plan completion and how forecasts compared with measured results. Turning sharing off withdraws your contributions. Your private tracking stays available in Program and your account export.")}</p></section><section className="card"><h2>{tr("Hosting and usage events")}</h2><p>{tr("Vercel hosts TOP1 and may retain operational request information. Home uses an approximate country to format the calendar. TOP1’s admin can see your account email and signup date. In Settings you can separately share daily usage counts and an identifiable app journey. With journey sharing enabled, the admin can see which screens you visit, actions you take, the names of tests you use, active time, and the IP address of your connection. Journey history is visible for 90 days and IP addresses for 30 days. Expired records are cleaned up hourly. Turning off journey sharing deletes its history. You can download your retained journey in your account export.")}</p></section><section className="card"><h2>{tr("Measurement limits")}</h2><p>{tr("The index is experimental and self-reported. It is not a population rank, clinical score or diagnosis. Thermal and clinical observations require context and do not receive a health rank. View Methodology in your dashboard for metric evidence and calibration limits.")}</p></section><Link href="/" className="primary-button">{tr("Back to your overview →")}</Link><section className="card"><h2>{tr("Support & data requests")}</h2><p>{tr("For account help or a data request, email ")}<a href={SUPPORT_HREF}>{SUPPORT_EMAIL}</a>{tr(". Include the account email and request type. Please do not send passwords, lab reports or medical details. Identity verification is required before account changes.")}</p></section></main>;}
+
+export const metadata = {
+  title: 'Data & privacy · TOP1%',
+  description: 'How TOP1% stores workouts, accounts, notes, share cards, and optional telemetry.',
+  alternates: { canonical: 'https://top1.fit/privacy' },
+};
+
+export default async function Privacy() {
+  const { t: tr } = await getTranslations();
+  return (
+    <main className="privacy-page">
+      <div className="page-language"><LanguageToggle /></div>
+      <Link href="/" className="brand">{tr('TOP1%')}</Link>
+      <span className="eyebrow">{tr('YOUR DATA, YOUR CHOICE')}</span>
+      <h1>{tr('Data & privacy.')}</h1>
+
+      <section className="card">
+        <h2>{tr('On your device')}</h2>
+        <p>
+          {tr('Before signing up, your Day-1 benchmark check, optional guest workout, and setup draft are saved locally in this browser (never passwords). Demo examples are explicitly marked and never saved as personal records. Signing in stores session tokens locally so you can return without re-entering credentials.')}
+        </p>
+      </section>
+
+      <section className="card">
+        <h2>{tr('Main TOP1% app service (tRPC & libSQL)')}</h2>
+        <p>
+          {tr('The main TOP1% experience at / and its app routes stores accounts, workouts, sets, exercise ranks, observations, and preferences in a libSQL/Turso database accessed via tRPC. Passwords are stored exclusively as salted scrypt cryptographic hashes. Password reset emails are sent through Resend (auth.top1.fit) with single-use hashed tokens that expire after 30 minutes and revoke existing sessions upon password change.')}
+        </p>
+      </section>
+
+      <section className="card">
+        <h2>{tr('Retired /classic view (Supabase)')}</h2>
+        <p>
+          {tr('The legacy /classic dashboard has been retired in favor of the single unified TOP1.Fit app at /. Historical /share/<username> snapshots remain on a separate Supabase Auth and Postgres database and are never merged automatically by username with the main app service.')}
+        </p>
+      </section>
+
+      <section className="card">
+        <h2>{tr('Private notes, workouts, leaderboards & duels')}</h2>
+        <p>
+          {tr('TOP1.Fit is built around a clean 3-tab experience (Today, Train, Progress). New workout sessions default to Private. Private training notes and per-exercise notes are stripped on the server from every response returned to other members — even when a session is shared as Friends or Public. Public leaderboards and member search are opt-in only. Revocable athlete cards (/share/card/...) and live auto-synced private friend duels (/duel/...) display only the fields you explicitly select and can be revoked immediately from Settings.')}
+        </p>
+      </section>
+
+      <section className="card">
+        <h2>{tr('Export, correction & deletion')}</h2>
+        <p>
+          {tr('From your Profile you can download a complete JSON archive including nested workout sets, template exercises, ranks, observations, training ledger events, and settings (excluding device-only web photos). Deleting a workout permanently removes it, tombstones its ledger entry, clears synced estimates, and recalculates your stats and exercise ranks. Deleting your account requires password confirmation and removes your profile, workouts, custom exercises, custom foods, and active duels.')}
+        </p>
+      </section>
+
+      <section className="card">
+        <h2>{tr('Optional anonymous funnel analytics')}</h2>
+        <p>
+          {tr('Product improvement analytics are strictly opt-in and pseudonymous. When enabled, TOP1% records only journey step milestones (landing, first result, signup, workout completion, retest), onboarding variant, client surface, and local date — never email addresses, notes, bodyweight, or raw measurements. You can withdraw consent and delete your anonymous event history at any time in Profile settings.')}
+        </p>
+      </section>
+
+      <section className="card">
+        <h2>{tr('Measurement limits & evidence')}</h2>
+        <p>
+          {tr('TOP1% separates personal records, TOP1 product challenge tiers (not population percentiles), and published cohort references (currently VO2 max, Grip Strength, and Countermovement Jump under adult cohort and protocol rules). For athletes under 18, adult population norms are not applied; personal progression and workouts remain available.')}
+        </p>
+      </section>
+
+      <Link href="/" className="primary-button">{tr('Back to TOP1% →')}</Link>
+
+      <section className="card">
+        <h2>{tr('Support & data requests')}</h2>
+        <p>
+          {tr('For account help or a data request, email ')}
+          <a href={SUPPORT_HREF}>{SUPPORT_EMAIL}</a>
+          {tr('. Please do not send passwords, lab reports, or medical details.')}
+        </p>
+      </section>
+    </main>
+  );
+}

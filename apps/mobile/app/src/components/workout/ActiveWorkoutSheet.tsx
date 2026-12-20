@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Animated,
-  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -17,14 +16,15 @@ import {
   formatDuration,
   kgToLbs,
   lbsToKg,
+  parseLocaleNumber,
   SUPERSET_COLORS,
   type RankingSex,
   type RankTier,
   type WeightUnit,
 } from '@apexlift/shared';
-import { getExerciseAvatarImage } from '../../assets/assetRegistry';
-import { getExerciseAvatarUrl } from '../../assets/v4MediaManifest';
+import { trpc } from '../../api/trpc';
 import { useAuthStore } from '../../stores/authStore';
+import { useLocale } from '../../i18n/LocaleProvider';
 import { useWorkoutStore, type WorkoutSetType } from '../../stores/workoutStore';
 import { useBumpSpring } from '../../theme/animations';
 import { RANK_SOLID_ACCENT } from '../../theme/rankGradients';
@@ -96,13 +96,17 @@ export function ActiveWorkoutSheet() {
   const c = theme.colors;
   const insets = useSafeAreaInsets();
   const layout = useResponsiveLayout();
+  const { l } = useLocale();
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const { showAlert } = useAppAlert();
 
   const user = useAuthStore((s) => s.user);
-  const unit: WeightUnit = user?.unitWeight ?? 'lbs';
-  const bwKg = user?.bodyweightKg ?? 78;
-  const sex: RankingSex = user?.rankingSex ?? 'Male';
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const patchOnboardingDraft = useAuthStore((s) => s.patchOnboardingDraft);
+  const draft = useAuthStore((s) => s.onboardingDraft);
+  const unit: WeightUnit = user?.unitWeight ?? draft.unitWeight ?? 'kg';
+  const bwKg = user?.bodyweightKg ?? draft.bodyweightKg ?? 75;
+  const sex: RankingSex = user?.rankingSex ?? draft.rankingSex ?? 'Male';
 
   const session = useWorkoutStore((s) => s.session);
   const isSheetOpen = useWorkoutStore((s) => s.isSheetOpen);
@@ -126,9 +130,10 @@ export function ActiveWorkoutSheet() {
   const [restModalVisible, setRestModalVisible] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
   const [cableGuideOpen, setCableGuideOpen] = useState(false);
-  const [showLiveBodygraph, setShowLiveBodygraph] = useState(true);
+  const [showLiveBodygraph, setShowLiveBodygraph] = useState(false);
   const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
   const [repDrafts, setRepDrafts] = useState<Record<string, string>>({});
+  const [secDrafts, setSecDrafts] = useState<Record<string, string>>({});
   const [plateTarget, setPlateTarget] = useState<{
     localExId: string;
     setId: string;
@@ -198,6 +203,17 @@ export function ActiveWorkoutSheet() {
     return map;
   }, [session]);
 
+  const exerciseIds = useMemo(
+    () => (session ? Array.from(new Set(session.exercises.map((e) => e.exerciseId))) : []),
+    [session]
+  );
+
+  const prevSetsQuery = trpc.post.getPreviousSets.useQuery(
+    { exerciseIds },
+    { enabled: isAuthenticated && isSheetOpen && exerciseIds.length > 0 }
+  );
+  const prevSetsMap = prevSetsQuery.data ?? {};
+
   if (!session) return null;
 
   const displayVol =
@@ -208,24 +224,84 @@ export function ActiveWorkoutSheet() {
   const handleFinish = () => {
     if (session.exercises.length === 0) {
       showAlert({
-        title: 'Add at least one exercise',
-        message: 'Log at least one exercise before saving your workout.',
+        title: l('Add at least one exercise', 'Ajoute au moins un exercice', 'أضف تمريناً واحداً على الأقل'),
+        message: l(
+          'Log at least one exercise before saving your workout.',
+          'Ajoute au moins un exercice avant d’enregistrer ta séance.',
+          'سجّل تمريناً واحداً على الأقل قبل حفظ الجلسة.'
+        ),
+      });
+      return;
+    }
+    const confirmedCount = session.exercises.reduce(
+      (sum, ex) =>
+        sum +
+        ex.sets.filter((s) => s.isCompleted && (s.reps > 0 || (s.durationSeconds ?? 0) > 0)).length,
+      0
+    );
+    if (confirmedCount === 0) {
+      showAlert({
+        title: l('Check off at least one set', 'Coche au moins une série', 'حدّد مجموعة واحدة على الأقل'),
+        message: l(
+          'Tap the checkmark next to each set you actually completed. Unchecked planned sets are never saved or turned into records.',
+          'Coche les séries réellement effectuées. Les séries non cochées ne sont jamais enregistrées ni comptées en records.',
+          'اضغط على علامة الصح بجانب كل مجموعة أكملتها فعلياً. المجموعات غير المحددة لا تُحفظ أبداً.'
+        ),
       });
       return;
     }
     notifySuccess();
     playSound('workout_complete');
     closeSheet();
+
+    // Guest Day-1 workout: stash completed sets and go straight to 3-field account save!
+    if (!isAuthenticated) {
+      const formattedExercises = session.exercises
+        .filter((ex) => ex.sets.some((s) => s.isCompleted && (s.reps > 0 || (s.durationSeconds ?? 0) > 0)))
+        .map((ex) => ({
+          exerciseId: ex.exerciseId,
+          notes: ex.notes,
+          sets: ex.sets
+            .filter((s) => s.isCompleted && (s.reps > 0 || (s.durationSeconds ?? 0) > 0))
+            .map((s) => ({
+              setType: s.setType,
+              weightKg: s.weightKg,
+              reps: s.reps,
+              durationSeconds: s.durationSeconds ?? null,
+              rpe: s.rpe,
+              rir: s.rir,
+              isCompleted: true,
+            })),
+        }));
+      patchOnboardingDraft({
+        completedGuestWorkout: {
+          clientSessionId: session.clientSessionId,
+          title: session.title || 'Day 1 Workout',
+          durationSeconds: Math.max(60, Math.floor((Date.now() - session.startedAt) / 1000)),
+          startedAt: new Date(session.startedAt).toISOString(),
+          totalSets: stats.setsDone,
+          totalVolumeKg: stats.volumeKg,
+          exercises: formattedExercises,
+        },
+      });
+      navigation.navigate('OnboardingCredentials' as never);
+      return;
+    }
+
     navigation.navigate('SaveWorkout');
   };
 
   const handleDiscard = () => {
     showAlert({
-      title: 'Discard active workout?',
-      message: 'All logged sets in this session will be removed.',
+      title: l('Discard active workout?', 'Annuler la séance en cours ?', 'إلغاء التمرين النشط؟'),
+      message: l(
+        'All logged sets in this session will be removed.',
+        'Toutes les séries saisies dans cette séance seront supprimées.',
+        'سيتم حذف جميع المجموعات المسجلة في هذه الجلسة.'
+      ),
       actions: [
-        { label: 'Keep Lifting', variant: 'secondary' },
-        { label: 'Discard', variant: 'danger', onPress: () => resetSession() },
+        { label: l('Keep Lifting', 'Continuer', 'متابعة التمرين'), variant: 'secondary' },
+        { label: l('Discard', 'Supprimer', 'حذف'), variant: 'danger', onPress: () => resetSession() },
       ],
     });
   };
@@ -290,7 +366,7 @@ export function ActiveWorkoutSheet() {
             <TextInput
               value={session.title}
               onChangeText={setTitle}
-              placeholder="Workout Title"
+              placeholder={l('Workout Title', 'Titre de la séance', 'عنوان التمرين')}
               placeholderTextColor={c.subText}
               style={{
                 color: c.text,
@@ -300,7 +376,7 @@ export function ActiveWorkoutSheet() {
               }}
             />
             <AppText size="xsm" tone="sub" tabular>
-              {formatDuration(elapsedSec)} • {stats.setsDone}/{stats.totalSets} sets • {displayVol}
+              {formatDuration(elapsedSec)} • {stats.setsDone}/{stats.totalSets} {l('sets', 'séries', 'مجموعات')} • {displayVol}
             </AppText>
           </View>
 
@@ -329,11 +405,11 @@ export function ActiveWorkoutSheet() {
               tone={restRemainingSec > 0 ? 'constant' : 'default'}
               tabular
             >
-              {restRemainingSec > 0 ? formatDuration(restRemainingSec) : 'Rest'}
+              {restRemainingSec > 0 ? formatDuration(restRemainingSec) : l('Rest', 'Repos', 'راحة')}
             </AppText>
           </Pressable>
 
-          <AppButton label="Finish" size="sm" variant="check" onPress={handleFinish} />
+          <AppButton label={l('Finish', 'Terminer', 'إنهاء')} size="sm" variant="check" onPress={handleFinish} />
         </View>
 
         {/* Inline Rest Timer Strip */}
@@ -352,7 +428,7 @@ export function ActiveWorkoutSheet() {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Ionicons name="timer" size={16} color={c.constant} />
                 <AppText size="sm" weight="black" tone="constant" tabular>
-                  Rest {formatDuration(restRemainingSec)}
+                  {l('Rest', 'Repos', 'راحة')} {formatDuration(restRemainingSec)}
                 </AppText>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -372,7 +448,7 @@ export function ActiveWorkoutSheet() {
                   onPress={clearRestTimer}
                   style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8, backgroundColor: hexToRgba(c.danger, 0.18) }}
                 >
-                  <AppText size="xxsm" weight="bold" style={{ color: c.danger }}>Skip</AppText>
+                  <AppText size="xxsm" weight="bold" style={{ color: c.danger }}>{l('Skip', 'Passer', 'تخطي')}</AppText>
                 </Pressable>
               </View>
             </View>
@@ -406,7 +482,11 @@ export function ActiveWorkoutSheet() {
                 >
                   <Ionicons name="body-outline" size={16} color={c.constant} />
                   <AppText size="xsm" weight="black" tone="constant">
-                    LIVE SESSION BODYGRAPH ({Object.keys(liveMuscles).length} muscles)
+                    {l(
+                      `LIVE SESSION BODYGRAPH (${Object.keys(liveMuscles).length} muscles)`,
+                      `CARTE MUSCULAIRE EN DIRECT (${Object.keys(liveMuscles).length} muscles)`,
+                      `خريطة العضلات المباشرة (${Object.keys(liveMuscles).length} عضلات)`
+                    )}
                   </AppText>
                 </Pressable>
                 <Pressable
@@ -423,7 +503,7 @@ export function ActiveWorkoutSheet() {
                 >
                   <Ionicons name="hardware-chip-outline" size={13} color={c.constant} />
                   <AppText size="xxsm" weight="bold" tone="constant">
-                    Cable Guide
+                    {l('Cable Guide', 'Guide poulie', 'دليل الكابل')}
                   </AppText>
                 </Pressable>
               </View>
@@ -450,19 +530,21 @@ export function ActiveWorkoutSheet() {
             <AppCard style={{ alignItems: 'center', paddingVertical: 30, gap: 10 }}>
               <Ionicons name="barbell-outline" size={40} color={c.constant} />
               <AppText size="lg" weight="black">
-                Ready to Lift
+                {l('Ready to Lift', 'Prêt à démarrer', 'جاهز للتمرين')}
               </AppText>
               <AppText size="sm" tone="sub" align="center">
-                Tap "Add Exercise" below to pick lifts and watch your live strength rank climb.
+                {l(
+                  'Tap "Add Exercise" below to pick lifts and watch your live strength rank climb.',
+                  'Appuie sur « Ajouter un exercice » ci-dessous pour choisir tes mouvements.',
+                  'اضغط على "إضافة تمرين" بالأسفل لاختيار التمارين.'
+                )}
               </AppText>
             </AppCard>
           ) : (
             session.exercises.map((ex, exIdx) => {
               const supIdx = ex.supersetGroup ? SUPERSET_GROUPS.indexOf(ex.supersetGroup) : -1;
               const supColor = supIdx >= 0 ? SUPERSET_COLORS[supIdx % SUPERSET_COLORS.length] : null;
-              const localExAvatar = getExerciseAvatarImage(ex.exerciseId);
-              const webExAvatarUrl = getExerciseAvatarUrl(ex.exerciseId);
-              const exAvatar = localExAvatar ?? (webExAvatarUrl ? { uri: webExAvatarUrl } : null);
+              const prevSets = prevSetsMap[ex.exerciseId] ?? [];
 
               const standard =
                 ex.maleBaseFactor !== undefined && ex.femaleBaseFactor !== undefined
@@ -500,28 +582,8 @@ export function ActiveWorkoutSheet() {
                   glowColor={supColor ?? undefined}
                   style={{ gap: 10 }}
                 >
-                  {/* Exercise Header with Illustrated Avatar + Live Sculpted Rank Badge */}
+                  {/* Clean Exercise Header (zero third-party raster icons or SR clutter) */}
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    {exAvatar ? (
-                      <View
-                        style={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: 12,
-                          overflow: 'hidden',
-                          backgroundColor: c.thirdBg,
-                          borderWidth: 1,
-                          borderColor: hexToRgba('#FFFFFF', 0.1),
-                        }}
-                      >
-                        <Image
-                          source={exAvatar}
-                          resizeMode="cover"
-                          style={{ width: '100%', height: '100%' }}
-                        />
-                      </View>
-                    ) : null}
-
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <AppText size="md" weight="xbold" numberOfLines={1}>
@@ -543,14 +605,16 @@ export function ActiveWorkoutSheet() {
                         ) : null}
                       </View>
                       <AppText size="xsm" tone="sub">
-                        {ex.equipment} •{' '}
-                        {bestRank.rating > 0 ? (
-                          <AppText size="xsm" weight="bold" style={{ color: rankColor }}>
-                            {bestRank.label} ({bestRank.rating} SR)
-                          </AppText>
-                        ) : (
-                          ex.primaryMuscles[0] ?? 'Full Body'
-                        )}
+                        {ex.equipment} · {ex.primaryMuscles[0] ?? l('Full Body', 'Corps entier', 'كامل الجسم')}
+                        {prevSets.length > 0
+                          ? ` · ${l('Last', 'Dern.', 'السابق')}: ${
+                              prevSets[0].weightKg <= 0
+                                ? 'BW'
+                                : unit === 'lbs'
+                                  ? `${Math.round(kgToLbs(prevSets[0].weightKg))} lbs`
+                                  : `${Number(prevSets[0].weightKg.toFixed(1))} kg`
+                            } × ${prevSets[0].durationSeconds ? `${prevSets[0].durationSeconds}s` : prevSets[0].reps}`
+                          : ''}
                       </AppText>
                     </View>
 
@@ -558,7 +622,7 @@ export function ActiveWorkoutSheet() {
                       <RankBadge
                         tier={bestRank.tier as RankTier}
                         division={bestRank.division}
-                        size={36}
+                        size={32}
                       />
                     ) : null}
 
@@ -601,16 +665,25 @@ export function ActiveWorkoutSheet() {
                   {/* Set Column Headers */}
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}>
                     <AppText size="xsm" weight="bold" tone="sub" style={{ width: 32, textAlign: 'center' }}>
-                      SET
+                      {l('SET', 'SÉR', 'مج')}
                     </AppText>
                     <AppText size="xsm" weight="bold" tone="sub" style={{ flex: 1, textAlign: 'center' }}>
-                      {unit.toUpperCase()}
+                      {ex.trackingMode === 'seconds'
+                        ? `${unit.toUpperCase()} (${l('OPT', 'OPT', 'اختياري')})`
+                        : unit.toUpperCase()}
                     </AppText>
-                    <AppText size="xsm" weight="bold" tone="sub" style={{ width: 58, textAlign: 'center' }}>
-                      REPS
+                    <AppText
+                      size="xsm"
+                      weight="bold"
+                      tone="sub"
+                      style={{ width: ex.trackingMode === 'seconds' ? 58 : 71, textAlign: 'center' }}
+                    >
+                      {ex.trackingMode === 'seconds'
+                        ? l('SEC', 'SEC', 'ث')
+                        : l('REPS', 'RÉPS', 'تكرار')}
                     </AppText>
                     <AppText size="xsm" weight="bold" tone="sub" style={{ width: 48, textAlign: 'center' }}>
-                      RPE
+                      {l('RPE', 'RPE', 'جهد')}
                     </AppText>
                     <AppText size="xsm" weight="bold" tone="sub" style={{ width: 36, textAlign: 'center' }}>
                       ✓
@@ -686,14 +759,15 @@ export function ActiveWorkoutSheet() {
                             keyboardType="decimal-pad"
                             value={weightDrafts[s.id] !== undefined ? weightDrafts[s.id] : displayWeight}
                             onChangeText={(txt) => {
-                              const cleaned = txt.replace(/[^0-9.]/g, '');
+                              // Accept both comma and dot decimals (e.g. "82,5" -> 82.5, never 825!)
+                              const cleaned = txt.replace(/[^0-9.,]/g, '');
                               setWeightDrafts((prev) => ({ ...prev, [s.id]: cleaned }));
                               if (cleaned === '') {
                                 updateSet(ex.id, s.id, { weightKg: 0 });
                                 return;
                               }
-                              const parsed = parseFloat(cleaned);
-                              if (Number.isFinite(parsed) && parsed >= 0) {
+                              const parsed = parseLocaleNumber(cleaned);
+                              if (parsed !== null && parsed >= 0) {
                                 updateSet(ex.id, s.id, {
                                   weightKg: unit === 'lbs' ? lbsToKg(parsed) : parsed,
                                 });
@@ -738,39 +812,99 @@ export function ActiveWorkoutSheet() {
                           </Pressable>
                         </View>
 
-                        <TextInput
-                          keyboardType="number-pad"
-                          value={repDrafts[s.id] !== undefined ? repDrafts[s.id] : String(s.reps)}
-                          onChangeText={(txt) => {
-                            const cleaned = txt.replace(/[^0-9]/g, '');
-                            setRepDrafts((prev) => ({ ...prev, [s.id]: cleaned }));
-                            if (cleaned === '') {
-                              updateSet(ex.id, s.id, { reps: 0 });
-                              return;
+                        {ex.trackingMode === 'seconds' ? (
+                          <TextInput
+                            keyboardType="number-pad"
+                            value={
+                              secDrafts[s.id] !== undefined
+                                ? secDrafts[s.id]
+                                : String(s.durationSeconds ?? 0)
                             }
-                            const parsed = parseInt(cleaned, 10);
-                            if (Number.isFinite(parsed) && parsed >= 0) {
-                              updateSet(ex.id, s.id, { reps: parsed });
-                            }
-                          }}
-                          onBlur={() => {
-                            setRepDrafts((prev) => {
-                              const next = { ...prev };
-                              delete next[s.id];
-                              return next;
-                            });
-                          }}
-                          style={{
-                            width: 58,
-                            height: 36,
-                            borderRadius: 9,
-                            backgroundColor: c.thirdBg,
-                            color: c.text,
-                            textAlign: 'center',
-                            fontWeight: '700',
-                            fontSize: 14,
-                          }}
-                        />
+                            onChangeText={(txt) => {
+                              const cleaned = txt.replace(/[^0-9]/g, '');
+                              setSecDrafts((prev) => ({ ...prev, [s.id]: cleaned }));
+                              if (cleaned === '') {
+                                updateSet(ex.id, s.id, { durationSeconds: 0, reps: 0 });
+                                return;
+                              }
+                              const parsed = parseInt(cleaned, 10);
+                              if (Number.isFinite(parsed) && parsed >= 0) {
+                                updateSet(ex.id, s.id, { durationSeconds: parsed, reps: 0 });
+                              }
+                            }}
+                            onBlur={() => {
+                              setSecDrafts((prev) => {
+                                const next = { ...prev };
+                                delete next[s.id];
+                                return next;
+                              });
+                            }}
+                            style={{
+                              width: 58,
+                              height: 36,
+                              borderRadius: 9,
+                              backgroundColor: c.thirdBg,
+                              color: c.text,
+                              textAlign: 'center',
+                              fontWeight: '700',
+                              fontSize: 14,
+                            }}
+                          />
+                        ) : (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                            <TextInput
+                              keyboardType="number-pad"
+                              value={repDrafts[s.id] !== undefined ? repDrafts[s.id] : String(s.reps)}
+                              onChangeText={(txt) => {
+                                const cleaned = txt.replace(/[^0-9]/g, '');
+                                setRepDrafts((prev) => ({ ...prev, [s.id]: cleaned }));
+                                if (cleaned === '') {
+                                  updateSet(ex.id, s.id, { reps: 0 });
+                                  return;
+                                }
+                                const parsed = parseInt(cleaned, 10);
+                                if (Number.isFinite(parsed) && parsed >= 0) {
+                                  updateSet(ex.id, s.id, { reps: parsed });
+                                }
+                              }}
+                              onBlur={() => {
+                                setRepDrafts((prev) => {
+                                  const next = { ...prev };
+                                  delete next[s.id];
+                                  return next;
+                                });
+                              }}
+                              style={{
+                                width: 46,
+                                height: 36,
+                                borderRadius: 9,
+                                backgroundColor: c.thirdBg,
+                                color: c.text,
+                                textAlign: 'center',
+                                fontWeight: '700',
+                                fontSize: 14,
+                              }}
+                            />
+                            <Pressable
+                              onPress={() => {
+                                impactLight();
+                                updateSet(ex.id, s.id, { reps: Math.min(200, s.reps + 1) });
+                              }}
+                              style={{
+                                width: 22,
+                                height: 36,
+                                borderRadius: 7,
+                                backgroundColor: c.thirdBg,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <AppText size="xxsm" weight="black" tone="constant">
+                                +1
+                              </AppText>
+                            </Pressable>
+                          </View>
+                        )}
 
                         <Pressable
                           onPress={() =>
@@ -807,7 +941,11 @@ export function ActiveWorkoutSheet() {
                   <TextInput
                     value={ex.notes}
                     onChangeText={(txt) => setExerciseNotes(ex.id, txt)}
-                    placeholder="Add exercise cue, seat pin, or tempo note..."
+                    placeholder={l(
+                      'Add exercise cue, seat pin, or tempo note...',
+                      'Ajoute une consigne, un réglage ou un tempo...',
+                      'أضف ملاحظة فنية أو إعداد الجهاز...'
+                    )}
                     placeholderTextColor={c.subText}
                     style={{
                       height: 34,
@@ -821,7 +959,7 @@ export function ActiveWorkoutSheet() {
 
                   <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
                     <AppButton
-                      label="+ Add Set"
+                      label={l('+ Add Set', '+ Série', '+ مجموعة')}
                       variant="secondary"
                       size="sm"
                       onPress={() => addSet(ex.id)}
@@ -829,7 +967,7 @@ export function ActiveWorkoutSheet() {
                     />
                     {ex.sets.length > 1 ? (
                       <AppButton
-                        label="Remove Last"
+                        label={l('Remove Last', 'Retirer la dernière', 'حذف الأخيرة')}
                         variant="ghost"
                         size="sm"
                         onPress={() => deleteSet(ex.id, ex.sets[ex.sets.length - 1].id)}
@@ -844,18 +982,20 @@ export function ActiveWorkoutSheet() {
           {/* Action buttons */}
           <View style={{ gap: 10, marginTop: 4 }}>
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <AppButton
-                label="+ Add Exercise"
-                variant="secondary"
-                onPress={() => {
-                  closeSheet();
-                  navigation.navigate('ExerciseLibrary', { mode: 'addToWorkout' });
-                }}
-                style={{ flex: 1.4 }}
-              />
+              {isAuthenticated ? (
+                <AppButton
+                  label={l('+ Add Exercise', '+ Ajouter un exercice', '+ إضافة تمرين')}
+                  variant="secondary"
+                  onPress={() => {
+                    closeSheet();
+                    navigation.navigate('ExerciseLibrary', { mode: 'addToWorkout' });
+                  }}
+                  style={{ flex: 1.4 }}
+                />
+              ) : null}
               {session.exercises.length > 1 ? (
                 <AppButton
-                  label="Reorder"
+                  label={l('Reorder', 'Réorganiser', 'إعادة ترتيب')}
                   variant="secondary"
                   onPress={() => {
                     impactLight();
@@ -867,7 +1007,7 @@ export function ActiveWorkoutSheet() {
               ) : null}
             </View>
             <AppButton
-              label="Discard Workout"
+              label={l('Discard Workout', 'Annuler la séance', 'إلغاء التمرين')}
               variant="ghost"
               onPress={handleDiscard}
               fullWidth
@@ -879,8 +1019,12 @@ export function ActiveWorkoutSheet() {
         <AppModal
           visible={reorderOpen}
           onClose={() => setReorderOpen(false)}
-          title="Reorder Exercises"
-          subtitle="Move exercises up or down in your active session"
+          title={l('Reorder Exercises', 'Réorganiser les exercices', 'إعادة ترتيب التمارين')}
+          subtitle={l(
+            'Move exercises up or down in your active session',
+            'Déplace les exercices vers le haut ou le bas',
+            'حرّك التمارين لأعلى أو لأسفل في الجلسة الحالية'
+          )}
         >
           <View style={{ gap: 8 }}>
             {session.exercises.map((ex, idx) => (
@@ -903,7 +1047,7 @@ export function ActiveWorkoutSheet() {
                     {ex.exerciseName}
                   </AppText>
                   <AppText size="xxsm" tone="sub">
-                    {ex.sets.length} sets • {ex.equipment}
+                    {ex.sets.length} {l('sets', 'séries', 'مجموعات')} • {ex.equipment}
                   </AppText>
                 </View>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -948,7 +1092,7 @@ export function ActiveWorkoutSheet() {
                 </View>
               </View>
             ))}
-            <AppButton label="Done Reordering" onPress={() => setReorderOpen(false)} fullWidth />
+            <AppButton label={l('Done Reordering', 'Terminer', 'تم')} onPress={() => setReorderOpen(false)} fullWidth />
           </View>
         </AppModal>
 

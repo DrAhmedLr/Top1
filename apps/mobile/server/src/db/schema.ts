@@ -37,6 +37,13 @@ export const users = sqliteTable('users', {
   overallTierLabel: text('overall_tier_label').notNull().default('Unranked'),
   scientificModelScore: real('scientific_model_score'),
   timeZone: text('time_zone').notNull().default('UTC'),
+  isPublicLeaderboard: integer('is_public_leaderboard', { mode: 'boolean' }).notNull().default(false),
+  publicProfileEnabled: integer('public_profile_enabled', { mode: 'boolean' }).notNull().default(false),
+  publicProfileToken: text('public_profile_token'),
+  publicProfileFieldsJson: text('public_profile_fields_json').notNull().default('{"showStanding":true,"showCoverage":true,"showStreak":false}'),
+  onboardingVariant: text('onboarding_variant').notNull().default('challenge_first_v1'),
+  focusMusclesJson: text('focus_muscles_json').notNull().default('[]'),
+  analyticsConsent: integer('analytics_consent', { mode: 'boolean' }).notNull().default(false),
   totalWorkouts: integer('total_workouts').notNull().default(0),
   totalVolumeKg: real('total_volume_kg').notNull().default(0),
   equippedTitleId: text('equipped_title_id').notNull().default(''),
@@ -76,7 +83,7 @@ export const passwordResetTokens = sqliteTable('password_reset_tokens', {
 
 export const exercises = sqliteTable('exercises', {
   id: text('id').primaryKey(),
-  authorId: text('author_id').references(() => users.id, { onDelete: 'set null' }),
+  authorId: text('author_id').references(() => users.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   equipment: text('equipment').notNull(),
   inputType: text('input_type').notNull().default('weight_reps'),
@@ -108,7 +115,7 @@ export const presets = sqliteTable('presets', {
   folderId: text('folder_id').references(() => workoutFolders.id, { onDelete: 'set null' }),
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
-  isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(true),
+  isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(false),
   downloadsCount: integer('downloads_count').notNull().default(0),
   sortOrder: integer('sort_order').notNull().default(0),
   createdAt: text('created_at').notNull(),
@@ -142,7 +149,9 @@ export const workoutPosts = sqliteTable('workout_posts', {
   durationSeconds: integer('duration_seconds').notNull().default(0),
   totalVolumeKg: real('total_volume_kg').notNull().default(0),
   totalSets: integer('total_sets').notNull().default(0),
-  visibility: text('visibility').notNull().default('public'),
+  visibility: text('visibility').notNull().default('private'),
+  clientSessionId: text('client_session_id'),
+  cachedResultJson: text('cached_result_json'),
   mediaUrlsJson: text('media_urls_json').notNull().default('[]'),
   muscleHeatmapJson: text('muscle_heatmap_json').notNull().default('{}'),
   xpEarned: integer('xp_earned').notNull().default(100),
@@ -291,6 +300,7 @@ export const userQuests = sqliteTable('user_quests', {
     .notNull()
     .references(() => quests.id, { onDelete: 'cascade' }),
   progress: integer('progress').notNull().default(0),
+  periodKey: text('period_key').notNull().default('legacy'),
   claimedAt: text('claimed_at'),
   updatedAt: text('updated_at').notNull(),
 });
@@ -351,7 +361,7 @@ export const macroGoals = sqliteTable('macro_goals', {
 
 export const foods = sqliteTable('foods', {
   id: text('id').primaryKey(),
-  authorId: text('author_id').references(() => users.id, { onDelete: 'set null' }),
+  authorId: text('author_id').references(() => users.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   brand: text('brand').notNull().default(''),
   barcode: text('barcode'),
@@ -537,6 +547,9 @@ export const metricObservations = sqliteTable('metric_observations', {
   ageAtMeasurement: integer('age_at_measurement'),
   bodyWeightKg: real('body_weight_kg'),
   cleared: integer('cleared', { mode: 'boolean' }).notNull().default(false),
+  postId: text('post_id'),
+  localDate: text('local_date'),
+  entryKind: text('entry_kind').notNull().default('test'),
   source: text('source').notNull().default('manual'),
 });
 
@@ -650,4 +663,50 @@ export const featureRequestVotes = sqliteTable('feature_request_votes', {
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
   createdAt: text('created_at').notNull(),
+});
+
+export const schemaMigrations = sqliteTable('schema_migrations', {
+  version: text('version').primaryKey(),
+  appliedAt: text('applied_at').notNull(),
+});
+
+export const publicDuels = sqliteTable('public_duels', {
+  id: text('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  creatorUserId: text('creator_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  metricId: text('metric_id').notNull(),
+  title: text('title').notNull(),
+  creatorBaselineValue: real('creator_baseline_value').notNull(),
+  creatorCurrentValue: real('creator_current_value').notNull(),
+  unit: text('unit').notNull().default('reps'),
+  sharedFieldsJson: text('shared_fields_json').notNull().default('{"showName":true,"showBaseline":true,"showDelta":true}'),
+  challengerUserId: text('challenger_user_id').references(() => users.id, { onDelete: 'set null' }),
+  challengerDisplayName: text('challenger_display_name'),
+  challengerBaselineValue: real('challenger_baseline_value'),
+  challengerCurrentValue: real('challenger_current_value'),
+  revokedAt: text('revoked_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const appFunnelEvents = sqliteTable('app_funnel_events', {
+  id: text('id').primaryKey(),
+  eventId: text('event_id').notNull().unique(),
+  anonId: text('anon_id').notNull(),
+  variant: text('variant').notNull().default('challenge_first_v1'),
+  step: text('step').notNull(),
+  clientSurface: text('client_surface').notNull().default('expo_web'),
+  isReturning: integer('is_returning', { mode: 'boolean' }).notNull().default(false),
+  localDate: text('local_date').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const cronJobRuns = sqliteTable('cron_job_runs', {
+  id: text('id').primaryKey(),
+  jobName: text('job_name').notNull(),
+  status: text('status').notNull(),
+  detailsJson: text('details_json').notNull().default('{}'),
+  ranAt: text('ran_at').notNull(),
 });

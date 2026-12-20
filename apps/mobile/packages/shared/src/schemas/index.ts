@@ -6,11 +6,20 @@ export const measureUnitSchema = z.enum(['in', 'cm']);
 
 export const avatarConfigSchema = z.object({
   skinTone: z.string().default('#F1C27D'),
-  hairStyle: z.enum(['short', 'buzz', 'wavy', 'long', 'bald', 'fade']).default('short'),
+  hairStyle: z.string().default('short'),
   hairColor: z.string().default('#1F1A17'),
   outfitColor: z.string().default('#59B9F9'),
   accessory: z.enum(['none', 'headband', 'glasses', 'cap', 'headphones']).default('none'),
   backgroundColor: z.string().default('#1A1524'),
+  bodyType: z.string().optional(),
+  headShape: z.string().optional(),
+  eyeShape: z.string().optional(),
+  mouthShape: z.string().optional(),
+  complexionStyle: z.string().optional(),
+  beardStyle: z.string().optional(),
+  mustacheStyle: z.string().optional(),
+  displayMode: z.string().optional(),
+  selectedPreset: z.string().optional(),
 });
 
 export type AvatarConfig = z.infer<typeof avatarConfigSchema>;
@@ -23,7 +32,9 @@ export const signUpInputSchema = z.object({
     .trim()
     .min(3, 'Username must be at least 3 characters')
     .max(24, 'Username must be at most 24 characters')
-    .regex(/^[a-z0-9_.]+$/, 'Use lowercase letters, numbers, underscores, or periods'),
+    .regex(/^[a-z0-9_.]+$/, 'Use lowercase letters, numbers, underscores, or periods')
+    .optional(),
+  pendingDuelCode: z.string().trim().min(4).max(16).optional(),
   displayName: z.string().trim().min(1, 'Name is required').max(40),
   rankingSex: rankingSexSchema.default('Male'),
   age: z.number().int().min(13).max(100).default(24),
@@ -38,12 +49,21 @@ export const signUpInputSchema = z.object({
     .enum(['beginner', 'intermediate', 'advanced'])
     .default('intermediate'),
   weeklyWorkoutGoal: z.number().int().min(1).max(7).default(4),
+  language: z.enum(['en', 'fr', 'ar']).optional(),
+  timeZone: z.string().max(64).optional(),
+  selectedEquipment: z.array(z.string().max(40)).max(20).optional(),
+  focusMuscles: z.array(z.string().max(40)).max(20).optional(),
+  notificationsEnabled: z.boolean().optional(),
+  onboardingVariant: z.enum(['challenge_first_v1', 'classic_flow']).optional(),
+  benchmarkConfirmedByUser: z.boolean().optional(),
+  starterChallengeMetricId: z.string().max(40).optional(),
+  starterChallengeValue: z.number().min(0).max(5000).optional(),
   avatarConfig: avatarConfigSchema.optional(),
   onboardingBenchmarks: z
     .array(
       z.object({
         exerciseId: z.string(),
-        weightKg: z.number().positive(),
+        weightKg: z.number().min(0).max(1000),
         reps: z.number().int().min(1).max(30),
       })
     )
@@ -84,6 +104,8 @@ export const updateProfileSchema = z.object({
   language: z.enum(['en', 'fr', 'ar']).optional(),
   timeZone: z.string().max(64).optional(),
   weeklyWorkoutGoal: z.number().int().min(1).max(7).optional(),
+  isPublicLeaderboard: z.boolean().optional(),
+  analyticsConsent: z.boolean().optional(),
   avatarConfig: avatarConfigSchema.optional(),
 });
 

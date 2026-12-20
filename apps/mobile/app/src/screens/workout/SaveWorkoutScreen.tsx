@@ -1,162 +1,101 @@
-import React, { useRef, useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { formatDuration, formatWeight, type RankTier } from '@apexlift/shared';
+import { formatDuration, formatWeight } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
-import { ConfettiOverlay, RankUpCinematicModal } from '../../components/fx';
-import { JymboRive } from '../../components/mascot';
+import { DuelModal } from '../../components/social/DuelModal';
 import {
   AppButton,
   AppCard,
   AppInput,
-  AppModal,
   AppText,
-  RankBadge,
   ScreenContainer,
-  SegmentedControl,
   StackHeader,
   useAppAlert,
 } from '../../components/ui';
+import { useLocale } from '../../i18n/LocaleProvider';
+import type { MainStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../stores/authStore';
-import { useWorkoutPhotosStore } from '../../stores/workoutPhotosStore';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
-import { impactLight } from '../../utils/haptics';
+import { notifySuccess } from '../../utils/haptics';
 import { playSound } from '../../utils/soundscape';
-import type { MainStackParamList } from '../../navigation/types';
 
 export function SaveWorkoutScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
+  const { l } = useLocale();
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const { showAlert } = useAppAlert();
   const utils = trpc.useUtils();
 
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
-  const unit = user?.unitWeight ?? 'lbs';
-
+  const unit = user?.unitWeight ?? 'kg';
   const session = useWorkoutStore((s) => s.session);
   const resetSession = useWorkoutStore((s) => s.resetSession);
-  const setPostPhotos = useWorkoutPhotosStore((s) => s.setPostPhotos);
 
+  const [showDetails, setShowDetails] = useState(false);
   const [title, setTitle] = useState(session?.title ?? 'Workout Session');
-  const [caption, setCaption] = useState('');
   const [notes, setNotes] = useState('');
-  const [visibility, setVisibility] = useState<'public' | 'friends' | 'private'>('public');
-  const [photos, setPhotos] = useState<string[]>([]);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const fileInputRef = useRef<any>(null);
+  const [duelOpen, setDuelOpen] = useState(false);
 
-  const [recap, setRecap] = useState<{
-    postId: string;
+  const [savedSummary, setSavedSummary] = useState<{
     totalVolumeKg: number;
     totalSets: number;
-    xpEarned: number;
-    creditsEarned: number;
     prCount: number;
-    newStreak: number;
-    newOverallRank: string;
-    newOverallRating: number;
-    rankUps: Array<{
-      exerciseId: string;
-      exerciseName: string;
-      oldLabel: string;
-      newLabel: string;
-      newTier: string;
-      newDivision: number;
-    }>;
-  } | null>(null);
-
-  const [rankUpCinematic, setRankUpCinematic] = useState<{
-    exerciseName: string;
-    oldLabel: string;
-    newLabel: string;
-    tier: RankTier;
-    division: number;
+    tierLabel: string | null;
   } | null>(null);
 
   const createPost = trpc.post.create.useMutation({
     onSuccess: async (res) => {
-      if (photos.length > 0) {
-        setPostPhotos(res.postId, photos);
-      }
-      setRecap(res);
-      playSound('eggs_gained');
-      if (res.rankUps.length > 0) {
-        const top = res.rankUps[0];
-        setRankUpCinematic({
-          exerciseName: top.exerciseName,
-          oldLabel: top.oldLabel,
-          newLabel: top.newLabel,
-          tier: top.newTier as RankTier,
-          division: top.newDivision,
-        });
-      }
+      notifySuccess();
+      playSound('workout_complete');
+      setSavedSummary({
+        totalVolumeKg: res.totalVolumeKg,
+        totalSets: res.totalSets,
+        prCount: res.prCount,
+        tierLabel: res.top1Impact?.tierLabel ?? null,
+      });
       resetSession();
-      void utils.post.feed.invalidate();
-      void utils.rank.getMyRanks.invalidate();
-      void utils.rank.getMuscleMap.invalidate();
+      void utils.post.myHistory.invalidate();
+      void utils.post.getPreviousSets.invalidate();
       void utils.top1.getOverview.invalidate();
       void utils.physiology.getBodyReport.invalidate();
       void utils.coach.getTodayDecision.invalidate();
       void utils.coach.listPrograms.invalidate();
+      void utils.duel.listMine.invalidate();
       void utils.gamification.getWeeklyReport.invalidate();
-      void utils.gamification.getQuests.invalidate();
-      void utils.gamification.listGoals.invalidate();
       try {
         const fresh = await utils.user.me.fetch();
         setUser(fresh);
       } catch {
-        // non-blocking refresh
+        // non-blocking
       }
     },
     onError: (err) => {
-      showAlert({ title: 'Could not save workout', message: err.message });
+      showAlert({
+        title: l('Could not save workout', 'Sauvegarde impossible', 'تعذر حفظ التمرين'),
+        message: err.message,
+      });
     },
   });
 
-  const addPhotoUri = (uri: string) => {
-    impactLight();
-    playSound('tick', 0.4);
-    setPhotos((prev) => (prev.length >= 4 || prev.includes(uri) ? prev : [...prev, uri]));
-  };
-
-  const removePhoto = (idx: number) => {
-    impactLight();
-    setPhotos((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const handleFileChange = (event: any) => {
-    const files: FileList | undefined = event?.target?.files;
-    if (!files || files.length === 0) return;
-    const remaining = Math.max(0, 4 - photos.length);
-    const chosen = Array.from(files).slice(0, remaining);
-    for (const file of chosen) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          addPhotoUri(reader.result);
-        }
-      };
-      reader.readAsDataURL(file);
-    }
-    if (event.target) event.target.value = '';
-  };
-
-  if (!session && !recap) {
+  if (!session && !savedSummary) {
     return (
       <ScreenContainer>
-        <StackHeader title="Save Workout" />
+        <StackHeader title={l('Save Workout', 'Enregistrer', 'حفظ التمرين')} />
         <AppCard style={{ gap: 12 }}>
           <AppText size="md" weight="bold">
-            No active workout to save
+            {l('No active workout to save.', 'Aucune séance en cours à sauvegarder.', 'لا يوجد تمرين نشط للحفظ.')}
           </AppText>
-          <AppButton label="Back to Workouts" onPress={() => navigation.goBack()} />
+          <AppButton
+            title={l('Back to Today', 'Retour', 'العودة')}
+            onPress={() => navigation.navigate('BottomNavTabs', { screen: 'HomeTab' })}
+          />
         </AppCard>
       </ScreenContainer>
     );
@@ -168,7 +107,8 @@ export function SaveWorkoutScreen() {
 
   const totalCompletedSets =
     session?.exercises.reduce(
-      (sum, ex) => sum + ex.sets.filter((s) => s.isCompleted).length,
+      (sum, ex) =>
+        sum + ex.sets.filter((s) => s.isCompleted && (s.reps > 0 || (s.durationSeconds ?? 0) > 0)).length,
       0
     ) ?? 0;
 
@@ -182,323 +122,205 @@ export function SaveWorkoutScreen() {
       0
     ) ?? 0;
 
-  const handlePublish = () => {
-    if (!session) return;
+  const handleSave = () => {
+    if (!session || totalCompletedSets === 0) {
+      showAlert({
+        title: l('Check off at least one set', 'Coche au moins une série', 'حدّد مجموعة واحدة على الأقل'),
+        message: l(
+          'Only completed sets are saved.',
+          'Seules les séries cochées sont enregistrées.',
+          'يتم حفظ المجموعات المؤكدة فقط.'
+        ),
+      });
+      return;
+    }
+
     const formatted = session.exercises
-      .filter((ex) => ex.sets.length > 0)
+      .filter((ex) => ex.sets.some((s) => s.isCompleted && (s.reps > 0 || (s.durationSeconds ?? 0) > 0)))
       .map((ex) => ({
         exerciseId: ex.exerciseId,
         supersetGroup: ex.supersetGroup,
         notes: ex.notes,
-        sets: ex.sets.map((s) => ({
-          setType: s.setType,
-          weightKg: s.weightKg,
-          reps: s.reps,
-          rpe: s.rpe,
-          rir: s.rir,
-          isCompleted: totalCompletedSets > 0 ? s.isCompleted : true,
-        })),
+        sets: ex.sets
+          .filter((s) => s.isCompleted && (s.reps > 0 || (s.durationSeconds ?? 0) > 0))
+          .map((s) => ({
+            setType: s.setType,
+            weightKg: s.weightKg,
+            reps: s.reps,
+            durationSeconds: s.durationSeconds ?? null,
+            rpe: s.rpe,
+            rir: s.rir,
+            isCompleted: true,
+          })),
       }));
 
-    if (formatted.length === 0) {
-      showAlert({ title: 'No exercises logged', message: 'Add at least one exercise first.' });
-      return;
-    }
-
     createPost.mutate({
+      clientSessionId: session.clientSessionId,
       title: title.trim() || 'Workout Session',
-      caption: caption.trim(),
+      caption: '',
       notes: notes.trim(),
       presetId: session.presetId,
       durationSeconds,
-      visibility,
+      visibility: 'private',
       startedAt: new Date(session.startedAt).toISOString(),
       exercises: formatted,
     });
   };
 
   return (
-    <ScreenContainer scroll>
-      <StackHeader title="Finish & Publish" subtitle="Compute ranks, PRs, XP & attach photos" />
+    <ScreenContainer scroll contentStyle={{ maxWidth: 520, alignSelf: 'center', width: '100%', gap: 14 }}>
+      <StackHeader
+        title={savedSummary ? l('Workout Saved', 'Séance enregistrée', 'تم حفظ التمرين') : l('Save Workout', 'Enregistrer la séance', 'حفظ التمرين')}
+        subtitle={l('Saved privately to your training log', 'Enregistré en privé dans ton journal', 'محفوظ بشكل خاص في سجل تمارينك')}
+      />
 
-      {session ? (
-        <>
-          <AppCard style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
+      {savedSummary ? (
+        <AppCard
+          glowColor={c.check}
+          style={{ gap: 16, alignItems: 'center', paddingVertical: 26 }}
+        >
+          <View
+            style={{
+              width: 60,
+              height: 60,
+              borderRadius: 30,
+              backgroundColor: hexToRgba(c.check, 0.16),
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="checkmark" size={34} color={c.check} />
+          </View>
+          <AppText size="xxl" weight="black" align="center">
+            {l('Logged & Synced', 'Séance validée', 'تم التسجيل بنجاح')}
+          </AppText>
+
+          <View style={{ flexDirection: 'row', gap: 16, width: '100%', justifyContent: 'space-around' }}>
             <View style={{ alignItems: 'center' }}>
-              <AppText size="lg" weight="black" tone="constant">
+              <AppText size="xl" weight="black" tone="constant">
+                {savedSummary.totalSets}
+              </AppText>
+              <AppText size="xsm" tone="sub">
+                {l('Sets', 'Séries', 'مجموعات')}
+              </AppText>
+            </View>
+            <View style={{ alignItems: 'center' }}>
+              <AppText size="xl" weight="black">
+                {formatWeight(savedSummary.totalVolumeKg, unit)}
+              </AppText>
+              <AppText size="xsm" tone="sub">
+                {l('Volume', 'Volume', 'الحجم')}
+              </AppText>
+            </View>
+            <View style={{ alignItems: 'center' }}>
+              <AppText size="xl" weight="black" tone="check">
+                {savedSummary.prCount}
+              </AppText>
+              <AppText size="xsm" tone="sub">
+                {l('New PRs', 'Records', 'أرقام قياسية')}
+              </AppText>
+            </View>
+          </View>
+
+          {savedSummary.tierLabel && savedSummary.tierLabel !== 'Unranked' ? (
+            <View
+              style={{
+                paddingHorizontal: 14,
+                paddingVertical: 7,
+                borderRadius: RADII.pill,
+                backgroundColor: hexToRgba(c.constant, 0.14),
+              }}
+            >
+              <AppText size="xsm" weight="bold" tone="constant">
+                {l('Updated standing', 'Classement mis à jour', 'تم تحديث التصنيف')}: {savedSummary.tierLabel}
+              </AppText>
+            </View>
+          ) : null}
+
+          <View style={{ gap: 8, width: '100%' }}>
+            <AppButton
+              title={l('Done', 'Terminé', 'تم')}
+              size="lg"
+              onPress={() => navigation.navigate('BottomNavTabs', { screen: 'HomeTab' })}
+              fullWidth
+            />
+            <AppButton
+              title={l('Challenge a Friend', 'Défier un ami', 'تحدَّ صديقاً')}
+              variant="secondary"
+              size="sm"
+              onPress={() => setDuelOpen(true)}
+              fullWidth
+            />
+          </View>
+        </AppCard>
+      ) : session ? (
+        <>
+          <AppCard style={{ flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 18 }}>
+            <View style={{ alignItems: 'center' }}>
+              <AppText size="xl" weight="black" tone="constant">
                 {formatDuration(durationSeconds)}
               </AppText>
               <AppText size="xsm" tone="sub">
-                Duration
+                {l('Duration', 'Durée', 'المدة')}
               </AppText>
             </View>
             <View style={{ alignItems: 'center' }}>
-              <AppText size="lg" weight="black">
-                {session.exercises.length}
+              <AppText size="xl" weight="black">
+                {totalCompletedSets}
               </AppText>
               <AppText size="xsm" tone="sub">
-                Exercises
+                {l('Sets', 'Séries', 'مجموعات')}
               </AppText>
             </View>
             <View style={{ alignItems: 'center' }}>
-              <AppText size="lg" weight="black" tone="check">
+              <AppText size="xl" weight="black" tone="check">
                 {formatWeight(totalVolumeKg, unit)}
               </AppText>
               <AppText size="xsm" tone="sub">
-                Volume
+                {l('Volume', 'Volume', 'الحجم')}
               </AppText>
-            </View>
-          </AppCard>
-
-          {/* Workout Photos Attachment Strip (up to 4 photos, ImageAndCaption style) */}
-          <AppCard style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <AppText size="sm" weight="bold">
-                Workout Photos ({photos.length}/4)
-              </AppText>
-              {Platform.OS === 'web' && photos.length < 4 ? (
-                <Pressable
-                  onPress={() => fileInputRef.current?.click()}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 5,
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
-                    borderRadius: 99,
-                    backgroundColor: hexToRgba(c.constant, 0.18),
-                  }}
-                >
-                  <Ionicons name="camera-outline" size={15} color={c.constant} />
-                  <AppText size="xsm" weight="bold" tone="constant">
-                    Upload Photo
-                  </AppText>
-                </Pressable>
-              ) : null}
-            </View>
-
-            {Platform.OS === 'web'
-              ? React.createElement('input', {
-                  ref: fileInputRef,
-                  type: 'file',
-                  accept: 'image/*',
-                  multiple: true,
-                  onChange: handleFileChange,
-                  style: { display: 'none' },
-                })
-              : null}
-
-            {photos.length > 0 ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {photos.map((uri, idx) => (
-                  <View
-                    key={`${uri.slice(0, 24)}_${idx}`}
-                    style={{
-                      width: 86,
-                      height: 86,
-                      borderRadius: RADII.input,
-                      overflow: 'hidden',
-                      position: 'relative',
-                      borderWidth: 1.5,
-                      borderColor: c.constant,
-                    }}
-                  >
-                    <Image source={{ uri }} resizeMode="cover" style={{ width: '100%', height: '100%' }} />
-                    <Pressable
-                      onPress={() => removePhoto(idx)}
-                      style={{
-                        position: 'absolute',
-                        top: 4,
-                        right: 4,
-                        width: 22,
-                        height: 22,
-                        borderRadius: 11,
-                        backgroundColor: 'rgba(15,10,24,0.85)',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Ionicons name="close" size={14} color="#FFFFFF" />
-                    </Pressable>
-                  </View>
-                ))}
-              </ScrollView>
-            ) : (
-              <AppText size="xsm" tone="sub">
-                Attach up to 4 real gym photos to showcase on your workout card.
-              </AppText>
-            )}
-          </AppCard>
-
-          <AppCard style={{ gap: 12 }}>
-            <AppInput
-              label="Workout Title"
-              value={title}
-              onChangeText={setTitle}
-              placeholder="e.g. Heavy Push PR Session"
-            />
-            <AppInput
-              label="Feed Caption (optional)"
-              value={caption}
-              onChangeText={setCaption}
-              placeholder="How did the session feel?"
-            />
-            <AppInput
-              label="Private Training Notes"
-              value={notes}
-              onChangeText={setNotes}
-              multiline
-              placeholder="Sleep, cues, next week's target..."
-            />
-
-            <View style={{ gap: 6 }}>
-              <AppText size="sm" weight="medium" tone="sub">
-                Post Visibility
-              </AppText>
-              <SegmentedControl
-                value={visibility}
-                onChange={setVisibility}
-                options={[
-                  { label: 'Public', value: 'public' },
-                  { label: 'Friends', value: 'friends' },
-                  { label: 'Private', value: 'private' },
-                ]}
-              />
             </View>
           </AppCard>
 
           <AppButton
-            label="Save Workout & Claim XP"
+            title={l('Save Workout Privately', 'Enregistrer en privé', 'حفظ التمرين بشكل خاص')}
+            size="lg"
             loading={createPost.isPending}
-            onPress={handlePublish}
+            onPress={handleSave}
             fullWidth
           />
+
+          <Pressable
+            onPress={() => setShowDetails((v) => !v)}
+            style={{ alignSelf: 'center', paddingVertical: 6 }}
+          >
+            <AppText size="xsm" weight="bold" tone="sub">
+              {showDetails
+                ? l('Hide title & private notes ▲', 'Masquer titre & notes ▲', 'إخفاء العنوان والملاحظات ▲')
+                : l('Edit title or add private notes ▼', 'Modifier le titre ou ajouter une note ▼', 'تعديل العنوان أو إضافة ملاحظة ▼')}
+            </AppText>
+          </Pressable>
+
+          {showDetails ? (
+            <AppCard style={{ gap: 12 }}>
+              <AppInput
+                label={l('Session Title', 'Titre', 'العنوان')}
+                value={title}
+                onChangeText={setTitle}
+              />
+              <AppInput
+                label={l('Private Notes (only visible to you)', 'Notes privées', 'ملاحظات خاصة')}
+                value={notes}
+                onChangeText={setNotes}
+                multiline
+                placeholder={l('Cues, sleep, next target...', 'Consignes, sensations...', 'ملاحظاتك...')}
+              />
+            </AppCard>
+          ) : null}
         </>
       ) : null}
 
-      {/* Celebration Recap Modal */}
-      <AppModal
-        visible={Boolean(recap)}
-        cancelable={false}
-        onClose={() => {
-          setRecap(null);
-          navigation.navigate('BottomNavTabs', { screen: 'HomeTab' });
-        }}
-        title="Workout Complete!"
-        subtitle={`Overall Bodyrank: ${recap?.newOverallRank ?? ''} (${recap?.newOverallRating ?? 0} SR)`}
-      >
-        {recap ? (
-          <View style={{ gap: 14 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
-              <View style={{ alignItems: 'center' }}>
-                <AppText size="xl" weight="black" tone="constant">
-                  +{recap.xpEarned}
-                </AppText>
-                <AppText size="xsm" tone="sub">
-                  XP Earned
-                </AppText>
-              </View>
-              <View style={{ alignItems: 'center' }}>
-                <AppText size="xl" weight="black" style={{ color: c.warning }}>
-                  +{recap.creditsEarned}
-                </AppText>
-                <AppText size="xsm" tone="sub">
-                  Credits
-                </AppText>
-              </View>
-              <View style={{ alignItems: 'center' }}>
-                <AppText size="xl" weight="black" tone="check">
-                  {recap.newStreak}d
-                </AppText>
-                <AppText size="xsm" tone="sub">
-                  Streak
-                </AppText>
-              </View>
-            </View>
-
-            <View
-              style={{
-                backgroundColor: c.thirdBg,
-                borderRadius: 14,
-                padding: 12,
-                gap: 4,
-              }}
-            >
-              <AppText size="sm" weight="bold">
-                Session Highlights
-              </AppText>
-              <AppText size="xsm" tone="sub">
-                {recap.totalSets} sets • {formatWeight(recap.totalVolumeKg, unit)} total volume •{' '}
-                {recap.prCount} Personal Records
-              </AppText>
-            </View>
-
-            {recap.rankUps.length > 0 ? (
-              <View style={{ gap: 8 }}>
-                <AppText size="sm" weight="bold" tone="constant">
-                  RANK UPS UNLOCKED!
-                </AppText>
-                {recap.rankUps.map((ru) => (
-                  <View
-                    key={ru.exerciseId}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: 10,
-                      borderRadius: 12,
-                      backgroundColor: c.thirdBg,
-                    }}
-                  >
-                    <RankBadge
-                      tier={ru.newTier as RankTier}
-                      division={ru.newDivision as 0 | 1 | 2 | 3}
-                      size={56}
-                      showShine
-                      floating
-                    />
-                    <View style={{ flex: 1 }}>
-                      <AppText size="sm" weight="bold">
-                        {ru.exerciseName}
-                      </AppText>
-                      <AppText size="xsm" tone="check">
-                        {ru.oldLabel} → {ru.newLabel}
-                      </AppText>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-
-            <View style={{ alignItems: 'center' }}>
-              <JymboRive pose="Congrats" size={92} showShadow={false} />
-            </View>
-            <ConfettiOverlay visible={Boolean(recap)} count={28} />
-            <AppButton
-              label="View in Feed"
-              onPress={() => {
-                setRecap(null);
-                navigation.navigate('BottomNavTabs', { screen: 'HomeTab' });
-              }}
-              fullWidth
-            />
-          </View>
-        ) : null}
-      </AppModal>
-
-      <RankUpCinematicModal
-        visible={Boolean(rankUpCinematic)}
-        onClose={() => setRankUpCinematic(null)}
-        title="EXERCISE RANK UP!"
-        subtitle={
-          rankUpCinematic
-            ? `${rankUpCinematic.exerciseName}: ${rankUpCinematic.oldLabel} → ${rankUpCinematic.newLabel}`
-            : undefined
-        }
-        tier={rankUpCinematic?.tier ?? 'Veteran'}
-        division={(rankUpCinematic?.division ?? 1) as 0 | 1 | 2 | 3}
-        mode="muscle"
-      />
+      <DuelModal visible={duelOpen} onClose={() => setDuelOpen(false)} />
     </ScreenContainer>
   );
 }

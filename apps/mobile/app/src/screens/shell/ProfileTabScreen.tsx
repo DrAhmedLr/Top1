@@ -1,33 +1,34 @@
-import React, { useState } from 'react';
-import { Image, Linking, Platform, Pressable, Share, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Linking, Platform, Pressable, Share, Switch, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { signOutAndRevokeSession, trpc } from '../../api/trpc';
 import { getTop1ApiOrigin } from '../../api/top1Cloud';
-import { getProfileBannerAsset } from '../../assets/assetRegistry';
+import { DuelModal } from '../../components/social/DuelModal';
 import { ProfileQrCodeModal } from '../../components/social/ProfileQrCodeModal';
 import {
   AppButton,
   AppCard,
+  AppInput,
+  AppModal,
   AppText,
   AvatarView,
   ScreenContainer,
+  StackHeader,
   useAppAlert,
 } from '../../components/ui';
-import { useAuthStore } from '../../stores/authStore';
 import { useLocale } from '../../i18n/LocaleProvider';
+import type { MainStackParamList } from '../../navigation/types';
+import { useAuthStore } from '../../stores/authStore';
 import { useWorkoutPhotosStore } from '../../stores/workoutPhotosStore';
 import { useWorkoutStore } from '../../stores/workoutStore';
-import { useResponsiveLayout } from '../../theme/useResponsiveLayout';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
-import type { MainStackParamList } from '../../navigation/types';
+import { getFunnelConsent, setFunnelConsent } from '../../utils/funnelTelemetry';
 
 export function ProfileTabScreen() {
-  const { theme } = useTheme();
-  const layout = useResponsiveLayout();
+  const { theme, setThemeById } = useTheme();
   const c = theme.colors;
   const { locale, setLocale, l } = useLocale();
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
@@ -36,10 +37,50 @@ export function ProfileTabScreen() {
 
   const user = useAuthStore((s) => s.user);
   const updateUser = useAuthStore((s) => s.updateUser);
+  const clearSession = useAuthStore((s) => s.clearSession);
+  const resetOnboardingDraft = useAuthStore((s) => s.resetOnboardingDraft);
   const resetSession = useWorkoutStore((s) => s.resetSession);
   const clearPhotos = useWorkoutPhotosStore((s) => s.clearPhotos);
+
   const [qrOpen, setQrOpen] = useState(false);
+  const [duelOpen, setDuelOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [funnelOptIn, setFunnelOptIn] = useState(Boolean(user?.analyticsConsent));
   const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    void getFunnelConsent().then((local) => {
+      if (local || user?.analyticsConsent) setFunnelOptIn(local || Boolean(user?.analyticsConsent));
+    });
+  }, [user?.analyticsConsent]);
+
+  const updateProfile = trpc.user.updateProfile.useMutation();
+  const setAccountConsent = trpc.analytics.setAccountConsent.useMutation();
+  const deleteAccount = trpc.auth.deleteAccount.useMutation({
+    onSuccess: async () => {
+      setDeleteOpen(false);
+      setDeletePassword('');
+      resetSession();
+      clearPhotos();
+      resetOnboardingDraft();
+      await clearSession();
+      showAlert({
+        title: l('Account Deleted', 'Compte supprimé', 'تم حذف الحساب'),
+        message: l(
+          'Your account and records have been permanently deleted.',
+          'Ton compte et tes données ont été supprimés définitivement.',
+          'تم حذف حسابك وجميع بياناتك نهائياً.'
+        ),
+      });
+    },
+    onError: (err) => {
+      showAlert({
+        title: l('Could not delete account', 'Suppression impossible', 'تعذر حذف الحساب'),
+        message: err.message,
+      });
+    },
+  });
 
   const handleSignOut = async () => {
     resetSession();
@@ -63,244 +104,101 @@ export function ProfileTabScreen() {
         link.remove();
         URL.revokeObjectURL(url);
         showAlert({
-          title: 'Data Export Downloaded',
-          message: 'Your complete TOP1% JSON archive has been saved to your device.',
+          title: l('Export Downloaded', 'Archive téléchargée', 'تم تنزيل البيانات'),
+          message: l('Your JSON archive was saved.', 'Ton archive JSON a été enregistrée.', 'تم حفظ ملف JSON بنجاح.'),
         });
       } else {
-        await Share.share({
-          title: 'TOP1% Athlete Data Export',
-          message: jsonText,
-        });
+        await Share.share({ title: 'TOP1.Fit Export', message: jsonText });
       }
     } catch (err) {
       showAlert({
-        title: 'Export Failed',
-        message: err instanceof Error ? err.message : 'Unable to export account data right now.',
+        title: l('Export Failed', 'Échec de l’export', 'فشل التصدير'),
+        message: err instanceof Error ? err.message : 'Error',
       });
     } finally {
       setExporting(false);
     }
   };
 
-  const catalogQuery = trpc.shop.listCatalog.useQuery();
-  const notifQuery = trpc.notifications.list.useQuery();
-  const updateProfile = trpc.user.updateProfile.useMutation();
-
-  const items = catalogQuery.data?.items ?? [];
-  const equippedTitle = items.find((i) => i.id === user?.equippedTitleId);
-  const equippedBorder = items.find((i) => i.id === user?.equippedBorderId);
-  const bannerImg = getProfileBannerAsset(user?.equippedBannerId);
-  const unreadCount = notifQuery.data?.unreadCount ?? 0;
-
-  const menuRows: Array<{
-    label: string;
-    subtitle: string;
-    icon: keyof typeof Ionicons.glyphMap;
-    badge?: string;
-    onPress: () => void;
-  }> = [
-    {
-      label: 'Edit Profile & Units',
-      subtitle: `${user?.unitWeight ?? 'lbs'} / ${user?.unitMeasure ?? 'in'} • ${user?.rankingSex ?? 'Male'}`,
-      icon: 'person-circle-outline',
-      onPress: () => navigation.navigate('EditProfile'),
-    },
-    {
-      label: 'Avatar Studio (3D & Vector)',
-      subtitle: 'Pick 3D presets or customize gear',
-      icon: 'happy-outline',
-      onPress: () => navigation.navigate('EditAvatar'),
-    },
-    {
-      label: 'Cosmetics Shop & Locker',
-      subtitle: `${user?.credits ?? 0} Credits • Animated borders & banners`,
-      icon: 'storefront-outline',
-      onPress: () => navigation.navigate('ShopAndInventory'),
-    },
-    {
-      label: 'App Themes',
-      subtitle: `Active: ${theme.name}`,
-      icon: 'color-palette-outline',
-      onPress: () => navigation.navigate('Themes'),
-    },
-    {
-      label: 'Goals, Quests & Medals',
-      subtitle: 'Track achievements & claim XP',
-      icon: 'medal-outline',
-      onPress: () => navigation.navigate('GoalsQuestsMedals', { initialTab: 'medals' }),
-    },
-    {
-      label: 'Notifications Inbox',
-      subtitle: unreadCount > 0 ? `${unreadCount} unread alerts` : 'All caught up',
-      icon: 'notifications-outline',
-      badge: unreadCount > 0 ? String(unreadCount) : undefined,
-      onPress: () => navigation.navigate('NotificationCenter'),
-    },
-    {
-      label: 'Share Profile QR & Public Card',
-      subtitle: `top1.fit/share/${user?.username ?? 'athlete'}`,
-      icon: 'qr-code-outline',
-      onPress: () => setQrOpen(true),
-    },
-    {
-      label: 'Feature Requests Roadmap',
-      subtitle: 'Vote on upcoming TOP1% mobile & science features',
-      icon: 'bulb-outline',
-      onPress: () => navigation.navigate('FeatureRequests'),
-    },
-    {
-      label: 'Notification Settings',
-      subtitle: 'Workout reminders, social & announcements',
-      icon: 'options-outline',
-      onPress: () => navigation.navigate('NotificationSettings'),
-    },
-  ];
+  const switchTheme = async (id: 'theme_dark' | 'theme_light') => {
+    await setThemeById(id);
+    updateUser({ themeId: id });
+    updateProfile.mutate({ themeId: id });
+  };
 
   return (
-    <ScreenContainer scroll>
-      <View
-        style={
-          layout.isDesktop
-            ? { flexDirection: 'row', alignItems: 'flex-start', gap: 20 }
-            : { gap: layout.sectionGap }
-        }
-      >
-        <View style={layout.isDesktop ? { flex: 1, maxWidth: 430, gap: 14 } : { gap: layout.sectionGap }}>
-      {/* Profile Hero Banner Card with Illustrated Banner + Animated Layered Border */}
-      <AppCard padding={0} glowColor={equippedBorder?.previewValue || c.constant}>
-        <View style={{ height: 112, width: '100%', overflow: 'hidden' }}>
-          {bannerImg ? (
-            <Image
-              source={bannerImg}
-              resizeMode="cover"
-              style={{ position: 'absolute', width: '100%', height: '100%' }}
-            />
-          ) : null}
-          <LinearGradient
-            colors={['rgba(15,10,24,0.1)', 'rgba(15,10,24,0.85)']}
-            style={{
-              flex: 1,
-              justifyContent: 'flex-start',
-              alignItems: 'flex-end',
-              padding: 12,
-            }}
-          >
-            <View
-              style={{
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-                borderRadius: RADII.pill,
-                backgroundColor: 'rgba(15,10,24,0.75)',
-                borderWidth: 1,
-                borderColor: hexToRgba(c.constant, 0.45),
-              }}
-            >
-              <AppText size="xsm" weight="xbold" tone="constant">
-                LV {user?.level ?? 1} • {user?.experiencePoints ?? 0} XP
-              </AppText>
-            </View>
-          </LinearGradient>
-        </View>
+    <ScreenContainer scroll contentStyle={{ maxWidth: 640, alignSelf: 'center', width: '100%' }}>
+      <StackHeader
+        title={l('Profile & Settings', 'Profil & réglages', 'الملف والإعدادات')}
+        onBack={() => navigation.goBack()}
+      />
 
-        <View style={{ padding: 16, marginTop: -46, gap: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
-            <AvatarView
-              config={user?.avatarConfig}
-              borderId={user?.equippedBorderId || 'shp_border_sky'}
-              presetKey={user?.rankingSex === 'Female' ? 'femalev31' : 'malev31'}
-              size={76}
-              borderColor={equippedBorder?.previewValue ?? c.constant}
-            />
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <AppButton
-                label="Avatar"
-                size="sm"
-                variant="secondary"
-                onPress={() => navigation.navigate('EditAvatar')}
-              />
-              <AppButton
-                label="Shop"
-                size="sm"
-                variant="gold"
-                onPress={() => navigation.navigate('ShopAndInventory')}
-              />
-            </View>
-          </View>
-
-          <View style={{ gap: 2 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <AppText size="xl" weight="black">
-                {user?.displayName ?? 'Athlete'}
-              </AppText>
-              {equippedTitle ? (
-                <View
-                  style={{
-                    paddingHorizontal: 9,
-                    paddingVertical: 3,
-                    borderRadius: RADII.pill,
-                    backgroundColor: hexToRgba(c.constant, 0.2),
-                    borderWidth: 1,
-                    borderColor: hexToRgba(c.constant, 0.4),
-                  }}
-                >
-                  <AppText size="xsm" weight="bold" tone="constant">
-                    {equippedTitle.name}
-                  </AppText>
-                </View>
-              ) : null}
-            </View>
-            <AppText size="sm" tone="sub">
-              @{user?.username} • {user?.overallTierLabel ?? user?.peakAverageRank ?? 'Unranked'}
-              {user?.scientificModelScore ? ` • Model ${user.scientificModelScore}/100` : ''}
-            </AppText>
-            {user?.bio ? (
-              <AppText size="sm" tone="default" style={{ marginTop: 4 }}>
-                {user.bio}
-              </AppText>
-            ) : null}
-          </View>
-
-          <View style={{ gap: 5 }}>
-            <View style={{ height: 7, borderRadius: 99, backgroundColor: c.thirdBg, overflow: 'hidden' }}>
-              <View
-                style={{
-                  width: `${Math.max(8, Math.round((user?.levelProgress ?? 0.2) * 100))}%`,
-                  height: '100%',
-                  backgroundColor: c.constant,
-                }}
-              />
-            </View>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <AppText size="xsm" tone="sub">
-                {user?.totalWorkouts ?? 0} workouts logged
-              </AppText>
-              <AppText size="xsm" weight="xbold" style={{ color: c.warning }}>
-                {user?.credits ?? 0} Credits
-              </AppText>
-            </View>
-          </View>
+      {/* Minimalist Athlete Identity Card */}
+      <AppCard style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <AvatarView config={user?.avatarConfig} name={user?.displayName} size={58} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <AppText size="xl" weight="black">
+            {user?.displayName ?? l('Athlete', 'Athlète', 'رياضي')}
+          </AppText>
+          <AppText size="xsm" tone="sub">
+            @{user?.username} · {user?.overallTierLabel && user.overallTierLabel !== 'Unranked' ? user.overallTierLabel : l('Getting started', 'En cours', 'بداية')} ·{' '}
+            {user?.totalWorkouts ?? 0} {l('workouts', 'séances', 'تمارين')}
+          </AppText>
         </View>
       </AppCard>
 
-      {/* Language Switcher (EN / FR / AR with RTL) */}
+      {/* Appearance (Dark / Light Only) */}
       <AppCard style={{ gap: 10 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <View>
-            <AppText size="sm" weight="black">
-              {l('Language & Layout', 'Langue & affichage', 'اللغة واتجاه الواجهة')}
-            </AppText>
-            <AppText size="xsm" tone="sub">
-              {l('Instant EN / FR / AR translation with Arabic RTL', 'Traduction EN / FR / AR instantanée', 'ترجمة فورية مع دعم كامل للغة العربية')}
-            </AppText>
-          </View>
-        </View>
+        <AppText size="sm" weight="black">
+          {l('Appearance', 'Apparence', 'المظهر')}
+        </AppText>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {(
             [
-              { code: 'en', label: 'English' },
-              { code: 'fr', label: 'Français' },
-              { code: 'ar', label: 'العربية' },
-            ] as const
+              { id: 'theme_dark' as const, label: l('Dark', 'Sombre', 'داكن'), icon: 'moon-outline' as const },
+              { id: 'theme_light' as const, label: l('Light', 'Clair', 'فاتح'), icon: 'sunny-outline' as const },
+            ]
+          ).map((item) => {
+            const active = theme.id === item.id;
+            return (
+              <Pressable
+                key={item.id}
+                onPress={() => void switchTheme(item.id)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 10,
+                  borderRadius: RADII.input,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  backgroundColor: active ? hexToRgba(c.constant, 0.2) : c.thirdBg,
+                  borderWidth: 1,
+                  borderColor: active ? c.constant : 'transparent',
+                }}
+              >
+                <Ionicons name={item.icon} size={16} color={active ? c.constant : c.subText} />
+                <AppText size="sm" weight="bold" tone={active ? 'constant' : 'default'}>
+                  {item.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+      </AppCard>
+
+      {/* Language Switcher */}
+      <AppCard style={{ gap: 10 }}>
+        <AppText size="sm" weight="black">
+          {l('Language', 'Langue', 'اللغة')}
+        </AppText>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {(
+            [
+              { code: 'en' as const, label: 'English' },
+              { code: 'fr' as const, label: 'Français' },
+              { code: 'ar' as const, label: 'العربية' },
+            ]
           ).map((item) => {
             const active = locale === item.code;
             return (
@@ -316,7 +214,7 @@ export function ProfileTabScreen() {
                   paddingVertical: 9,
                   borderRadius: RADII.input,
                   alignItems: 'center',
-                  backgroundColor: active ? hexToRgba(c.constant, 0.22) : c.thirdBg,
+                  backgroundColor: active ? hexToRgba(c.constant, 0.2) : c.thirdBg,
                   borderWidth: 1,
                   borderColor: active ? c.constant : 'transparent',
                 }}
@@ -330,110 +228,89 @@ export function ProfileTabScreen() {
         </View>
       </AppCard>
 
-      {layout.isDesktop ? (
-        <AppButton
-          label="Sign Out"
-          variant="danger"
-          onPress={() =>
-            showAlert({
-              title: 'Sign out of TOP1%?',
-              message: 'Your data stays safely synced to your account.',
-              actions: [
-                { label: 'Cancel', variant: 'secondary' },
-                {
-                  label: 'Sign Out',
-                  variant: 'danger',
-                  onPress: handleSignOut,
-                },
-              ],
-            })
-          }
-          fullWidth
-        />
-      ) : null}
-        </View>
-
-        <View style={layout.isDesktop ? { flex: 1.35, gap: 14 } : { gap: layout.sectionGap }}>
-      {/* Menu List — 2-Column Grid on Desktop, Vertical List on Mobile */}
-      <View
-        style={
-          layout.isDesktop
-            ? { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }
-            : { gap: 8 }
-        }
-      >
-        {menuRows.map((row) => (
-          <Pressable
+      {/* Core Settings Rows */}
+      <View style={{ gap: 8 }}>
+        {[
+          {
+            icon: 'person-outline' as const,
+            label: l('Profile, Units & Equipment', 'Profil, unités & matériel', 'الملف والوحدات والمعدات'),
+            sub: `${user?.unitWeight ?? 'kg'} · ${user?.weeklyWorkoutGoal ?? 4}×/${l('week', 'sem.', 'أسبوع')}`,
+            onPress: () => navigation.navigate('EditProfile'),
+          },
+          {
+            icon: 'trophy-outline' as const,
+            label: l('Private Friend Duels', 'Duels privés entre amis', 'تحديات الأصدقاء الخاصة'),
+            sub: l('Create or join a 1-on-1 improvement duel', 'Créer ou rejoindre un duel 1v1', 'أنشئ أو انضم إلى تحدي واحد لواحد'),
+            onPress: () => setDuelOpen(true),
+          },
+          {
+            icon: 'qr-code-outline' as const,
+            label: l('Shareable Athlete Card (Opt-In)', 'Carte athlète partageable', 'بطاقة الرياضي (اختياري)'),
+            sub: user?.publicProfileEnabled
+              ? l('Active revocable link', 'Lien actif révocable', 'رابط نشط قابل للإلغاء')
+              : l('Private (off by default)', 'Privée par défaut', 'خاصة افتراضياً'),
+            onPress: () => setQrOpen(true),
+          },
+        ].map((row) => (
+          <AppCard
             key={row.label}
             onPress={row.onPress}
-            style={layout.isDesktop ? { flexBasis: '48.5%', flexGrow: 1, minWidth: 260 } : undefined}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13 }}
           >
-            <AppCard
+            <View
               style={{
-                flexDirection: 'row',
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                backgroundColor: c.thirdBg,
                 alignItems: 'center',
-                gap: 12,
-                paddingVertical: 13,
+                justifyContent: 'center',
               }}
             >
-              <View
-                style={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: 11,
-                  backgroundColor: c.thirdBg,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Ionicons name={row.icon} size={20} color={c.constant} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <AppText size="sm" weight="bold">
-                  {row.label}
-                </AppText>
-                <AppText size="xsm" tone="sub">
-                  {row.subtitle}
-                </AppText>
-              </View>
-              {row.badge ? (
-                <View
-                  style={{
-                    minWidth: 22,
-                    height: 22,
-                    borderRadius: 99,
-                    backgroundColor: c.danger,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    paddingHorizontal: 6,
-                  }}
-                >
-                  <AppText size="xsm" weight="bold" style={{ color: '#FFFFFF' }}>
-                    {row.badge}
-                  </AppText>
-                </View>
-              ) : null}
-              <Ionicons name="chevron-forward" size={18} color={c.subText} />
-            </AppCard>
-          </Pressable>
+              <Ionicons name={row.icon} size={18} color={c.constant} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText size="sm" weight="bold">
+                {row.label}
+              </AppText>
+              <AppText size="xsm" tone="sub">
+                {row.sub}
+              </AppText>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={c.subText} />
+          </AppCard>
         ))}
       </View>
 
-      {/* Privacy, Data Control & Legal */}
-      <AppCard style={{ gap: 10 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+      {/* Privacy & Data Ownership */}
+      <AppCard style={{ gap: 12 }}>
+        <AppText size="xxsm" weight="xbold" tone="constant">
+          {l('PRIVACY & DATA', 'CONFIDENTIALITÉ & DONNÉES', 'الخصوصية والبيانات')}
+        </AppText>
+
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <View style={{ flex: 1 }}>
-            <AppText size="xxsm" weight="xbold" tone="constant">
-              DATA OWNERSHIP &amp; TRANSPARENCY
+            <AppText size="sm" weight="bold">
+              {l('Anonymous Product Analytics', 'Mesures anonymes produit', 'إحصائيات استخدام مجهولة')}
             </AppText>
-            <AppText size="sm" weight="black">
-              Export Your Data, Methodology &amp; Privacy
+            <AppText size="xsm" tone="sub">
+              {l('Off by default. Zero personal data.', 'Désactivé par défaut. Zéro donnée perso.', 'مُعطّل افتراضياً. بدون بيانات شخصية.')}
             </AppText>
           </View>
+          <Switch
+            value={funnelOptIn}
+            onValueChange={(next) => {
+              setFunnelOptIn(next);
+              updateUser({ analyticsConsent: next });
+              void setFunnelConsent(next).then((anonId) => {
+                setAccountConsent.mutate({ analyticsConsent: next, anonId });
+              });
+            }}
+          />
         </View>
 
         <AppButton
-          label="Download My Data (JSON)"
+          title={l('Download My Data (JSON)', 'Télécharger mes données (JSON)', 'تنزيل بياناتي (JSON)')}
           size="sm"
           variant="secondary"
           loading={exporting}
@@ -441,56 +318,81 @@ export function ProfileTabScreen() {
           fullWidth
         />
 
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <AppButton
-            label="Methodology & About"
-            size="sm"
-            variant="ghost"
-            onPress={() => void Linking.openURL(`${getTop1ApiOrigin()}/about`)}
-            style={{ flex: 1 }}
-          />
-          <AppButton
-            label="Privacy Policy"
-            size="sm"
-            variant="ghost"
-            onPress={() => void Linking.openURL(`${getTop1ApiOrigin()}/privacy`)}
-            style={{ flex: 1 }}
-          />
+        <AppButton
+          title={l('Delete My Account', 'Supprimer mon compte', 'حذف حسابي')}
+          size="sm"
+          variant="danger"
+          onPress={() => {
+            setDeletePassword('');
+            setDeleteOpen(true);
+          }}
+          fullWidth
+        />
+
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16, paddingTop: 2 }}>
+          <Pressable onPress={() => void Linking.openURL(`${getTop1ApiOrigin()}/about`)}>
+            <AppText size="xsm" tone="sub">
+              {l('Methodology', 'Méthodologie', 'المنهجية')}
+            </AppText>
+          </Pressable>
+          <Pressable onPress={() => void Linking.openURL(`${getTop1ApiOrigin()}/privacy`)}>
+            <AppText size="xsm" tone="sub">
+              {l('Privacy Policy', 'Confidentialité', 'سياسة الخصوصية')}
+            </AppText>
+          </Pressable>
         </View>
       </AppCard>
 
-      <ProfileQrCodeModal
-        visible={qrOpen}
-        onClose={() => setQrOpen(false)}
-        username={user?.username ?? 'athlete'}
-        displayName={user?.displayName ?? 'TOP1% Athlete'}
-        standingLabel={user?.overallTierLabel ?? user?.peakAverageRank ?? 'TOP1% Contender'}
-        referralCode={user?.referralCode}
-      />
-
-      {!layout.isDesktop ? (
       <AppButton
-        label="Sign Out"
-        variant="danger"
+        title={l('Sign Out', 'Se déconnecter', 'تسجيل الخروج')}
+        variant="secondary"
         onPress={() =>
           showAlert({
-            title: 'Sign out of TOP1%?',
-            message: 'Your data stays safely synced to your account.',
+            title: l('Sign out?', 'Se déconnecter ?', 'تسجيل الخروج؟'),
+            message: l('Your data remains safely synced.', 'Tes données restent synchronisées.', 'ستبقى بياناتك محفوظة بأمان.'),
             actions: [
-              { label: 'Cancel', variant: 'secondary' },
-              {
-                label: 'Sign Out',
-                variant: 'danger',
-                onPress: handleSignOut,
-              },
+              { label: l('Cancel', 'Annuler', 'إلغاء'), variant: 'secondary' },
+              { label: l('Sign Out', 'Déconnexion', 'خروج'), variant: 'danger', onPress: handleSignOut },
             ],
           })
         }
         fullWidth
       />
-      ) : null}
-        </View>
-      </View>
+
+      <DuelModal visible={duelOpen} onClose={() => setDuelOpen(false)} />
+
+      <ProfileQrCodeModal
+        visible={qrOpen}
+        onClose={() => setQrOpen(false)}
+        username={user?.username ?? 'athlete'}
+        displayName={user?.displayName ?? 'Athlete'}
+        standingLabel={user?.overallTierLabel ?? 'Unranked'}
+        referralCode={user?.referralCode}
+      />
+
+      <AppModal
+        visible={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title={l('Delete My Account', 'Supprimer mon compte', 'حذف حسابي')}
+        subtitle={l('Permanent. Enter your password to confirm.', 'Définitif. Entre ton mot de passe pour confirmer.', 'إجراء نهائي. أدخل كلمة المرور للتأكيد.')}
+      >
+        <AppInput
+          label={l('Current Password', 'Mot de passe actuel', 'كلمة المرور الحالية')}
+          secureTextEntry
+          value={deletePassword}
+          onChangeText={setDeletePassword}
+        />
+        <AppButton
+          title={l('Permanently Delete', 'Supprimer définitivement', 'حذف نهائي')}
+          variant="danger"
+          loading={deleteAccount.isPending}
+          onPress={() => {
+            if (!deletePassword.trim()) return;
+            deleteAccount.mutate({ password: deletePassword });
+          }}
+          fullWidth
+        />
+      </AppModal>
     </ScreenContainer>
   );
 }

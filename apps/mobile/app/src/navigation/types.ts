@@ -5,33 +5,26 @@ export type AuthStackParamList = {
   SignIn: undefined;
   ResetPassword: undefined;
   NewPassword: { token?: string } | undefined;
-  OnboardingQuestionnaire: undefined;
-  OnboardingRankDemo: undefined;
-  OnboardingPlanAndGoal: undefined;
-  OnboardingAvatar: undefined;
-  OnboardingCredentials: undefined;
+  OnboardingRankDemo: { duel?: string } | undefined;
+  OnboardingCredentials: { fromGuestWorkout?: boolean } | undefined;
 };
 
 export type BottomTabParamList = {
   HomeTab: undefined;
   WorkoutsTab: undefined;
   RanksTab: undefined;
-  NutritionTab: undefined;
-  ProfileTab: undefined;
 };
 
 export type MainStackParamList = {
   BottomNavTabs: NavigatorScreenParams<BottomTabParamList> | undefined;
-  Themes: undefined;
 
-  // Phase 3 — Core Workout Engine
+  // Core Workout Engine
   ExerciseLibrary: { mode?: 'browse' | 'addToWorkout' } | undefined;
   ExerciseDetail: { exerciseId: string };
   NewExercise: undefined;
   NewPreset: undefined;
   PresetDetail: { presetId: string };
   SaveWorkout: undefined;
-  WorkoutSchedule: undefined;
   WorkoutGenerator:
     | {
         initialMode?: 'smart_next' | 'target_muscles' | 'preset';
@@ -40,39 +33,23 @@ export type MainStackParamList = {
       }
     | undefined;
 
-  // Phase 4 — TOP1% Ranking, Body Graph, Benchmarks & Adaptive Coaching
+  // Progress, Benchmarks & Adaptive Coach
   Bodygraph: { userId?: string; displayName?: string } | undefined;
-  BenchmarkLab: { initialPillar?: 'all' | 'bodymarkers' | 'strength' | 'recovery'; metricId?: string } | undefined;
-  CoachHub: { initialTab?: 'today' | 'goals' | 'calendar' | 'learning' } | undefined;
-  WearableReadiness: undefined;
-  RankGallery: undefined;
-  RankCalculator: { exerciseId?: string } | undefined;
-  RankPrediction: undefined;
-  RankLeagues: undefined;
-  StreaksAndReports: undefined;
-  GoalsQuestsMedals: { initialTab?: 'goals' | 'quests' | 'medals' } | undefined;
-  RecapStories: undefined;
+  BenchmarkLab:
+    | {
+        initialPillar?: 'all' | 'bodymarkers' | 'strength' | 'recovery';
+        initialArea?: 'all' | 'push' | 'pull' | 'lower' | 'running';
+        metricId?: string;
+        initialMode?: 'retest' | 'correct';
+      }
+    | undefined;
+  CoachHub: { initialTab?: 'today' | 'goals' } | undefined;
 
-  // Phase 5 — Nutrition & Health
-  FoodSearch: {
-    dateIso: string;
-    mealType?: 'breakfast' | 'lunch' | 'dinner' | 'snack';
-    initialTab?: 'search' | 'custom' | 'bundles';
-  };
-  HealthMetrics: { dateIso: string };
-
-  // Phase 6 — Social, Friends & Leaderboards
+  // Private Logs
   PostDetail: { postId: string };
   EditPost: { postId: string };
-  Friends: undefined;
-  PublicProfile: { userIdOrUsername: string };
-  Leaderboard: { initialCategory?: 'ranks' | 'streaks' | 'levels' | 'exercise' } | undefined;
-  FeatureRequests: undefined;
 
-  // Phase 7 — Customization & Settings
+  // Settings & Privacy
+  ProfileSettings: undefined;
   EditProfile: undefined;
-  EditAvatar: undefined;
-  ShopAndInventory: undefined;
-  NotificationCenter: undefined;
-  NotificationSettings: undefined;
 };

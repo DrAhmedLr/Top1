@@ -42,6 +42,17 @@ export interface UserProfile {
   overallTierLabel?: string;
   scientificModelScore?: number | null;
   timeZone?: string;
+  isPublicLeaderboard?: boolean;
+  publicProfileEnabled?: boolean;
+  publicProfileToken?: string | null;
+  publicProfileFields?: {
+    showStanding: boolean;
+    showCoverage: boolean;
+    showStreak: boolean;
+  };
+  onboardingVariant?: string;
+  focusMuscles?: string[];
+  analyticsConsent?: boolean;
   totalWorkouts: number;
   totalVolumeKg: number;
   equippedTitleId: string;
@@ -52,6 +63,28 @@ export interface UserProfile {
   isProDemo: boolean;
   onboardingCompleted: boolean;
   createdAt: string;
+}
+
+export interface CompletedGuestWorkout {
+  clientSessionId: string;
+  title: string;
+  durationSeconds: number;
+  startedAt: string;
+  totalSets: number;
+  totalVolumeKg: number;
+  exercises: Array<{
+    exerciseId: string;
+    notes: string;
+    sets: Array<{
+      setType: 'normal' | 'warmup' | 'drop' | 'failure';
+      weightKg: number;
+      reps: number;
+      durationSeconds: number | null;
+      rpe: number | null;
+      rir: number | null;
+      isCompleted: boolean;
+    }>;
+  }>;
 }
 
 export interface OnboardingDraft {
@@ -66,9 +99,18 @@ export interface OnboardingDraft {
   unitWeight: WeightUnit;
   unitMeasure: MeasureUnit;
   selectedEquipment: string[];
+  equipmentTier: 'bodyweight' | 'dumbbells' | 'gym';
+  focusMuscles: string[];
+  onboardingStep: number;
+  starterChallengeMetricId: string;
+  starterChallengeValue: number | null;
   benchmarkExerciseId: string;
   benchmarkWeightKg: number;
   benchmarkReps: number;
+  benchmarkConfirmedByUser: boolean;
+  benchmarkIsDemoExample: boolean;
+  pendingDuelCode: string | null;
+  completedGuestWorkout: CompletedGuestWorkout | null;
   demoRating: number;
   demoRankLabel: string;
   avatarConfig: AvatarConfig;
@@ -79,19 +121,28 @@ const DEFAULT_ONBOARDING_DRAFT: OnboardingDraft = {
   displayName: '',
   fitnessGoal: 'build_muscle',
   experienceLevel: 'intermediate',
-  weeklyWorkoutGoal: 4,
+  weeklyWorkoutGoal: 3,
   rankingSex: 'Male',
   age: 24,
   heightCm: 178,
-  bodyweightKg: 78,
-  unitWeight: 'lbs',
-  unitMeasure: 'in',
-  selectedEquipment: ['Barbell', 'Dumbbell', 'Cable', 'Machine', 'Bodyweight'],
-  benchmarkExerciseId: 'ex_bench_press',
-  benchmarkWeightKg: 85,
-  benchmarkReps: 5,
-  demoRating: 410,
-  demoRankLabel: 'Gold I',
+  bodyweightKg: 75,
+  unitWeight: 'kg',
+  unitMeasure: 'cm',
+  selectedEquipment: ['Bodyweight'],
+  equipmentTier: 'bodyweight',
+  focusMuscles: ['Upper Chest', 'Lats', 'Quadriceps'],
+  onboardingStep: 0,
+  starterChallengeMetricId: 'pushups',
+  starterChallengeValue: null,
+  benchmarkExerciseId: 'ex_push_ups',
+  benchmarkWeightKg: 0,
+  benchmarkReps: 0,
+  benchmarkConfirmedByUser: false,
+  benchmarkIsDemoExample: false,
+  pendingDuelCode: null,
+  completedGuestWorkout: null,
+  demoRating: 0,
+  demoRankLabel: 'Unranked',
   avatarConfig: {
     skinTone: '#E0AC69',
     hairStyle: 'fade',
@@ -107,8 +158,10 @@ interface AuthState {
   user: UserProfile | null;
   isAuthenticated: boolean;
   isHydrated: boolean;
+  passwordResetMode: boolean;
   onboardingDraft: OnboardingDraft;
   setHydrated: (hydrated: boolean) => void;
+  setPasswordResetMode: (active: boolean) => void;
   setSession: (payload: {
     accessToken: string;
     accessTokenExpiresAt: number;
@@ -128,8 +181,10 @@ export const useAuthStore = create<AuthState>()(
       user: null,
       isAuthenticated: false,
       isHydrated: false,
+      passwordResetMode: false,
       onboardingDraft: DEFAULT_ONBOARDING_DRAFT,
       setHydrated: (isHydrated) => set({ isHydrated }),
+      setPasswordResetMode: (passwordResetMode) => set({ passwordResetMode }),
       setSession: async ({ accessToken, accessTokenExpiresAt, refreshToken, user }) => {
         await setSecureItem(ACCESS_TOKEN_KEY, accessToken);
         await setSecureItem(REFRESH_TOKEN_KEY, refreshToken);

@@ -11,16 +11,24 @@ const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://top1.fit').replac
  * with a server-generated per-request CSP nonce, full SEO/OpenGraph metadata,
  * and an instant branded loading shell.
  */
-export async function GET() {
+export async function GET(request: Request) {
   // Always mint a fresh cryptographic nonce server-side; never trust incoming headers.
   const nonce = crypto.randomUUID();
   const { css, js } = appManifest;
   const csp = appShellContentSecurityPolicy(nonce);
+  const requestOrigin = (() => {
+    try {
+      return new URL(request.url).origin;
+    } catch {
+      return SITE_URL;
+    }
+  })();
+  const activeSiteUrl = (process.env.NEXT_PUBLIC_SITE_URL || requestOrigin || SITE_URL).replace(/\/$/, '');
 
   const title = 'TOP1% · Scientific Gamified Fitness & Adaptive Coach';
   const description =
-    'Science-backed performance percentiles, 19-muscle physiology, adaptive AI workout generation, and ranked strength tracking.';
-  const ogImage = `${SITE_URL}/api/og`;
+    'Find your next performance tier in 60 seconds, launch a tailored Day-1 workout, and track your real progression privately.';
+  const ogImage = `${activeSiteUrl}/api/og`;
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -31,13 +39,13 @@ export async function GET() {
     <title>${title}</title>
     <meta name="description" content="${description}" />
     <meta name="theme-color" content="#0F0A18" />
-    <link rel="canonical" href="${SITE_URL}/" />
+    <link rel="canonical" href="${activeSiteUrl}/" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230F0A18'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' font-family='system-ui,sans-serif' font-weight='900' font-size='26' fill='%2359B9F9'%3ET1%3C/text%3E%3C/svg%3E" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="TOP1%" />
     <meta property="og:title" content="${title}" />
     <meta property="og:description" content="${description}" />
-    <meta property="og:url" content="${SITE_URL}/" />
+    <meta property="og:url" content="${activeSiteUrl}/" />
     <meta property="og:image" content="${ogImage}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${title}" />

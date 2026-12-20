@@ -1,12 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { EQUIPMENT_TYPES, RANKED_MUSCLE_GROUPS } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
-import { getEquipmentImage, getExerciseAvatarImage } from '../../assets/assetRegistry';
-import { EQUIPMENT_ICON_URLS, getExerciseAvatarUrl } from '../../assets/v4MediaManifest';
 import {
   AppButton,
   AppCard,
@@ -15,10 +13,11 @@ import {
   ScreenContainer,
   StackHeader,
 } from '../../components/ui';
+import { useLocale } from '../../i18n/LocaleProvider';
+import type { MainStackParamList } from '../../navigation/types';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
-import type { MainStackParamList } from '../../navigation/types';
 
 const MUSCLE_FILTERS = ['All', ...RANKED_MUSCLE_GROUPS];
 const EQUIPMENT_FILTERS = ['All', ...EQUIPMENT_TYPES];
@@ -27,6 +26,7 @@ const PAGE_SIZE = 48;
 export function ExerciseLibraryScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
+  const { l } = useLocale();
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const route = useRoute<RouteProp<MainStackParamList, 'ExerciseLibrary'>>();
   const mode = route.params?.mode ?? 'browse';
@@ -55,6 +55,21 @@ export function ExerciseLibraryScreen() {
   >({});
 
   const selectedList = Object.values(selectedMap);
+
+  useEffect(() => {
+    setVisibleLimit(PAGE_SIZE);
+  }, [search, muscle, equipment, customOnly]);
+
+  const listQuery = trpc.exercise.list.useQuery({
+    search,
+    muscle,
+    equipment,
+    customOnly,
+  });
+
+  const exercises = listQuery.data ?? [];
+  const visibleExercises = exercises.slice(0, visibleLimit);
+  const hasMore = exercises.length > visibleLimit;
 
   const toggleSelect = (ex: (typeof exercises)[number]) => {
     setSelectedMap((prev) => {
@@ -96,30 +111,18 @@ export function ExerciseLibraryScreen() {
     openSheet();
   };
 
-  useEffect(() => {
-    setVisibleLimit(PAGE_SIZE);
-  }, [search, muscle, equipment, customOnly]);
-
-  const listQuery = trpc.exercise.list.useQuery({
-    search,
-    muscle,
-    equipment,
-    customOnly,
-  });
-
-  const exercises = listQuery.data ?? [];
-  const visibleExercises = exercises.slice(0, visibleLimit);
-  const hasMore = exercises.length > visibleLimit;
-  const equipmentIconCount = Object.keys(EQUIPMENT_ICON_URLS).length;
-
   return (
     <ScreenContainer scroll>
       <StackHeader
-        title={mode === 'addToWorkout' ? 'Add Exercise' : 'Exercise Library'}
-        subtitle={`${exercises.length} illustrated movements • ${equipmentIconCount} equipment icons`}
+        title={
+          mode === 'addToWorkout'
+            ? l('Add Exercise', 'Ajouter un exercice', 'إضافة تمرين')
+            : l('Exercise Library', 'Bibliothèque d’exercices', 'مكتبة التمارين')
+        }
+        subtitle={`${exercises.length} ${l('movements', 'mouvements', 'تمارين')}`}
         right={
           <AppButton
-            label="+ Custom"
+            label={l('+ Custom', '+ Créer', '+ مخصص')}
             size="sm"
             variant="secondary"
             onPress={() => navigation.navigate('NewExercise')}
@@ -128,7 +131,7 @@ export function ExerciseLibraryScreen() {
       />
 
       <AppInput
-        placeholder="Search 630+ lifts (bench, kettlebell, cable, lats...)"
+        placeholder={l('Search bench, squat, cable, lats...', 'Rechercher couché, squat, dos...', 'ابحث عن تمرين...')}
         value={search}
         onChangeText={setSearch}
       />
@@ -150,7 +153,7 @@ export function ExerciseLibraryScreen() {
               }}
             >
               <AppText size="xsm" weight="bold" tone={active ? 'constant' : 'default'}>
-                {m}
+                {m === 'All' ? l('All', 'Tous', 'الكل') : m}
               </AppText>
             </Pressable>
           );
@@ -170,12 +173,11 @@ export function ExerciseLibraryScreen() {
           }}
         >
           <AppText size="xsm" weight="bold" style={{ color: customOnly ? c.warning : c.subText }}>
-            Custom Only
+            {l('Custom Only', 'Perso', 'مخصص فقط')}
           </AppText>
         </Pressable>
         {EQUIPMENT_FILTERS.map((eq) => {
           const active = equipment === eq;
-          const eqImg = getEquipmentImage(eq);
           return (
             <Pressable
               key={eq}
@@ -187,26 +189,31 @@ export function ExerciseLibraryScreen() {
                 backgroundColor: active ? hexToRgba(c.constant, 0.18) : c.secondBg,
                 borderWidth: 1,
                 borderColor: active ? c.constant : c.thirdBg,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
               }}
             >
-              {eqImg ? (
-                <Image source={eqImg} resizeMode="contain" style={{ width: 16, height: 16 }} />
-              ) : null}
               <AppText size="xsm" weight="medium" tone={active ? 'constant' : 'sub'}>
-                {eq}
+                {eq === 'All' ? l('All', 'Tous', 'الكل') : eq}
               </AppText>
             </Pressable>
           );
         })}
       </ScrollView>
 
-      <View style={{ gap: 10 }}>
+      {mode === 'addToWorkout' && selectedList.length > 0 ? (
+        <AppButton
+          title={l(
+            `Add ${selectedList.length} Selected`,
+            `Ajouter (${selectedList.length})`,
+            `إضافة (${selectedList.length})`
+          )}
+          onPress={commitBatchAdd}
+          fullWidth
+        />
+      ) : null}
+
+      <View style={{ gap: 8 }}>
         {visibleExercises.map((ex) => {
-          const localAvatar = getExerciseAvatarImage(ex.id);
-          const webAvatarUrl = getExerciseAvatarUrl(ex.id);
+          const isPicked = Boolean(selectedMap[ex.id]);
           return (
             <AppCard key={ex.id} style={{ paddingVertical: 11 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -216,94 +223,42 @@ export function ExerciseLibraryScreen() {
                 >
                   <View
                     style={{
-                      width: 52,
-                      height: 52,
-                      borderRadius: 14,
-                      overflow: 'hidden',
-                      backgroundColor: c.thirdBg,
-                      borderWidth: 1,
-                      borderColor: hexToRgba('#FFFFFF', 0.1),
+                      width: 40,
+                      height: 40,
+                      borderRadius: 11,
+                      backgroundColor: hexToRgba(c.constant, 0.12),
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
                   >
-                    {localAvatar ? (
-                      <Image
-                        source={localAvatar}
-                        resizeMode="cover"
-                        style={{ width: '100%', height: '100%' }}
-                      />
-                    ) : webAvatarUrl ? (
-                      <Image
-                        source={{ uri: webAvatarUrl }}
-                        resizeMode="cover"
-                        style={{ width: '100%', height: '100%' }}
-                      />
-                    ) : (
-                      <Ionicons name="barbell-outline" size={24} color={c.constant} />
-                    )}
+                    <Ionicons name="barbell-outline" size={20} color={c.constant} />
                   </View>
-
                   <View style={{ flex: 1, gap: 2 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <AppText size="md" weight="bold" numberOfLines={1}>
-                        {ex.name}
-                      </AppText>
-                      {ex.isCustom ? (
-                        <View
-                          style={{
-                            paddingHorizontal: 6,
-                            paddingVertical: 2,
-                            borderRadius: 6,
-                            backgroundColor: hexToRgba(c.warning, 0.2),
-                          }}
-                        >
-                          <AppText size="xsm" weight="bold" style={{ color: c.warning, fontSize: 10 }}>
-                            CUSTOM
-                          </AppText>
-                        </View>
-                      ) : null}
-                    </View>
+                    <AppText size="md" weight="bold" numberOfLines={1}>
+                      {ex.name}
+                    </AppText>
                     <AppText size="xsm" tone="sub" numberOfLines={1}>
-                      {ex.equipment} • {ex.primaryMuscles.join(', ')}
+                      {ex.equipment} · {ex.primaryMuscles.join(', ')}
                     </AppText>
                   </View>
                 </Pressable>
 
                 {mode === 'addToWorkout' ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <AppButton
-                      label={selectedMap[ex.id] ? 'Selected ✓' : 'Select'}
-                      size="sm"
-                      variant={selectedMap[ex.id] ? 'check' : 'secondary'}
-                      onPress={() => toggleSelect(ex)}
-                    />
-                    <AppButton
-                      label="+1"
-                      size="sm"
-                      onPress={() => {
-                        addExercise({
-                          exerciseId: ex.id,
-                          exerciseName: ex.name,
-                          equipment: ex.equipment,
-                          primaryMuscles: ex.primaryMuscles,
-                          maleBaseFactor: ex.maleBaseFactor,
-                          femaleBaseFactor: ex.femaleBaseFactor,
-                          includesBodyweight: ex.includesBodyweight,
-                          defaultWeightKg: ex.includesBodyweight ? 0 : 40,
-                        });
-                        navigation.goBack();
-                        openSheet();
-                      }}
-                    />
-                  </View>
-                ) : (
                   <Pressable
-                    onPress={() => navigation.navigate('ExerciseDetail', { exerciseId: ex.id })}
-                    hitSlop={8}
+                    onPress={() => toggleSelect(ex)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 7,
+                      borderRadius: RADII.pill,
+                      backgroundColor: isPicked ? c.check : c.thirdBg,
+                    }}
                   >
-                    <Ionicons name="chevron-forward" size={20} color={c.subText} />
+                    <AppText size="xsm" weight="bold" style={{ color: isPicked ? '#08111D' : c.text }}>
+                      {isPicked ? l('Added', 'Ajouté', 'أُضيف') : l('+ Add', '+ Ajouter', '+ إضافة')}
+                    </AppText>
                   </Pressable>
+                ) : (
+                  <Ionicons name="chevron-forward" size={18} color={c.subText} />
                 )}
               </View>
             </AppCard>
@@ -312,40 +267,16 @@ export function ExerciseLibraryScreen() {
 
         {hasMore ? (
           <AppButton
-            label={`Load More (${exercises.length - visibleLimit} remaining)`}
+            title={l(
+              `Load more (${exercises.length - visibleLimit} left)`,
+              `Charger plus (${exercises.length - visibleLimit})`,
+              `تحميل المزيد (${exercises.length - visibleLimit})`
+            )}
             variant="secondary"
-            fullWidth
             onPress={() => setVisibleLimit((n) => n + PAGE_SIZE)}
           />
         ) : null}
       </View>
-
-      {mode === 'addToWorkout' && selectedList.length > 0 ? (
-        <View
-          style={{
-            marginTop: 8,
-            padding: 12,
-            borderRadius: RADII.card,
-            backgroundColor: c.secondBg,
-            borderWidth: 1,
-            borderColor: c.constant,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-          }}
-        >
-          <AppText size="sm" weight="bold">
-            {selectedList.length} exercise{selectedList.length === 1 ? '' : 's'} queued
-          </AppText>
-          <AppButton
-            label={`Add ${selectedList.length} to Workout`}
-            size="sm"
-            variant="check"
-            onPress={commitBatchAdd}
-          />
-        </View>
-      ) : null}
     </ScreenContainer>
   );
 }

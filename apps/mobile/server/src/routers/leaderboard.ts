@@ -19,7 +19,7 @@ export const leaderboardRouter = router({
       const allUsers = (await ctx.db.select(PUBLIC_USER_SELECT).from(users)).filter(
         (u) => !blockedSet.has(u.id)
       );
-      let pool = allUsers;
+      let pool = allUsers.filter((u) => u.id === ctx.user.id || u.isPublicLeaderboard);
 
       if (input.scope === 'friends') {
         const fRows = await ctx.db
@@ -96,6 +96,6 @@ export const leaderboardRouter = router({
         .map((r, idx) => ({ ...r, position: idx + 1 }));
 
       const selfRow = rows.find((r) => r.isSelf) ?? null;
-      return { rows: rows.slice(0, 50), selfRow };
+      return { rows: rows.slice(0, 50), selfRow, myOptIn: Boolean(ctx.user.isPublicLeaderboard) };
     }),
 });

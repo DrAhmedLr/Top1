@@ -1,18 +1,40 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { notificationSettings, notifications } from '../db/schema.js';
+import { getBlockedUserIds, safeJsonParse } from '../lib/accessControl.js';
+import { upsertNotificationSettings } from '../services/notificationService.js';
 import { protectedProcedure, router } from '../trpc.js';
 
 export const notificationsRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
-    const rows = await ctx.db
-      .select()
-      .from(notifications)
-      .where(eq(notifications.userId, ctx.user.id))
-      .orderBy(desc(notifications.createdAt))
-      .limit(40);
-    const unreadCount = rows.filter((r) => !r.readAt).length;
-    return { notifications: rows, unreadCount };
+    const blockedSet = await getBlockedUserIds(ctx.db, ctx.user.id);
+    const blockedIds = Array.from(blockedSet);
+
+    const visibilityCond =
+      blockedIds.length > 0
+        ? and(
+            eq(notifications.userId, ctx.user.id),
+            or(isNull(notifications.actorId), notInArray(notifications.actorId, blockedIds))
+          )
+        : eq(notifications.userId, ctx.user.id);
+
+    const [rows, unreadRow] = await Promise.all([
+      ctx.db
+        .select()
+        .from(notifications)
+        .where(visibilityCond)
+        .orderBy(desc(notifications.createdAt))
+        .limit(40),
+      ctx.db
+        .select({ count: sql<number>`count(*)` })
+        .from(notifications)
+        .where(and(visibilityCond, isNull(notifications.readAt))),
+    ]);
+
+    return {
+      notifications: rows,
+      unreadCount: Number(unreadRow[0]?.count ?? 0),
+    };
   }),
 
   markAllRead: protectedProcedure.mutation(async ({ ctx }) => {
@@ -56,7 +78,7 @@ export const notificationsRouter = router({
       presetDownload: row.presetDownload,
       rankChallenge: row.rankChallenge,
       announcement: row.announcement,
-      reminderWeekdays: JSON.parse(row.reminderWeekdaysJson || '[1,3,5]') as number[],
+      reminderWeekdays: safeJsonParse<number[]>(row.reminderWeekdaysJson, [1, 3, 5]),
       reminderTime: row.reminderTime,
     };
   }),
@@ -79,10 +101,7 @@ export const notificationsRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const now = new Date().toISOString();
-      const updates: Partial<typeof notificationSettings.$inferInsert> = {
-        updatedAt: now,
-      };
+      const updates: Parameters<typeof upsertNotificationSettings>[2] = {};
       if (input.reminder !== undefined) updates.reminder = input.reminder;
       if (input.progress !== undefined) updates.progress = input.progress;
       if (input.feed !== undefined) updates.feed = input.feed;
@@ -98,10 +117,7 @@ export const notificationsRouter = router({
       }
       if (input.reminderTime !== undefined) updates.reminderTime = input.reminderTime;
 
-      await ctx.db
-        .update(notificationSettings)
-        .set(updates)
-        .where(eq(notificationSettings.userId, ctx.user.id));
+      await upsertNotificationSettings(ctx.db, ctx.user.id, updates);
       return { ok: true };
     }),
 });

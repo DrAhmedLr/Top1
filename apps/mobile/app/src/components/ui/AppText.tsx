@@ -61,11 +61,7 @@ export function AppText({
     black: '#000000',
   };
 
-  const resolvedFontFamily = tabular
-    ? weight === 'bold' || weight === 'xbold' || weight === 'black'
-      ? 'RobotoMonoBold'
-      : 'RobotoMonoMedium'
-    : theme.fonts[weight];
+  const resolvedFontFamily = theme.fonts[weight];
 
   return (
     <Text

@@ -86,6 +86,7 @@ export function normalizeWearableSnapshot(raw: unknown): WearableDailySnapshot {
     'coros',
     'fitbit',
     'quest_diagnostics',
+    'manual_checkin',
   ]);
   if (typeof r.source !== 'string' || !validSources.has(r.source)) {
     throw new RangeError('Unsupported smartwatch data source.');

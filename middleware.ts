@@ -5,6 +5,10 @@ import { getSupabaseConfig } from './lib/supabaseConfig';
 import { contentSecurityPolicy } from './lib/securityHeaders';
 
 const SPA_EXACT_ROUTES = new Set([
+  '/today',
+  '/train',
+  '/progress',
+  '/settings',
   '/home',
   '/workouts',
   '/ranks',
@@ -20,16 +24,37 @@ const SPA_EXACT_ROUTES = new Set([
   '/shop',
   '/notifications',
   '/new-password',
+  '/login',
+  '/forgot-password',
+  '/coach',
+  '/feedback',
+  // Legacy PascalCase SPA aliases (never 404 on reload or bookmarks)
+  '/Landing',
+  '/SignIn',
+  '/ResetPassword',
+  '/OnboardingQuestionnaire',
+  '/OnboardingRankDemo',
+  '/OnboardingPlanAndGoal',
+  '/OnboardingAvatar',
+  '/OnboardingCredentials',
+  '/BenchmarkLab',
+  '/CoachHub',
 ]);
 
 const SPA_PREFIX_ROUTES = [
+  '/start/',
   '/exercise/',
+  '/exercises/',
   '/preset/',
   '/rank/',
+  '/ranks/',
   '/progress/',
   '/post/',
   '/u/',
   '/settings/',
+  '/recovery/',
+  '/nutrition/',
+  '/workout/',
 ];
 
 function isUnifiedAppShellPath(pathname: string, hasViewParam: boolean): boolean {
@@ -40,6 +65,12 @@ function isUnifiedAppShellPath(pathname: string, hasViewParam: boolean): boolean
 
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+
+  // Never let middleware stamp a competing CSP nonce on the internal app-shell rewrite target
+  // (Next.js loopback self-proxying on 127.0.0.1/::1 otherwise re-enters middleware).
+  if (pathname === '/api/app-shell') {
+    return NextResponse.next();
+  }
 
   if (pathname.startsWith('/api/') && nativeOrigin(request.headers.get('origin'))) {
     const cors = nativeCorsHeaders(request.headers.get('origin'))!;
@@ -127,5 +158,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|_expo|assets|media|favicon.ico|robots.txt|sitemap.xml).*)'],
+  matcher: ['/((?!_next/static|_next/image|_expo|assets|media|api/app-shell|\\.well-known|favicon.ico|robots.txt|sitemap.xml).*)'],
 };

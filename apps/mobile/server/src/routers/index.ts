@@ -1,6 +1,8 @@
 import { router } from '../trpc.js';
+import { analyticsRouter } from './analytics.js';
 import { authRouter } from './auth.js';
 import { coachRouter } from './coach.js';
+import { duelRouter } from './duel.js';
 import { exerciseRouter } from './exercise.js';
 import { foodRouter } from './food.js';
 import { friendsRouter } from './friends.js';
@@ -41,6 +43,8 @@ export const appRouter = router({
   leaderboard: leaderboardRouter,
   shop: shopRouter,
   notifications: notificationsRouter,
+  duel: duelRouter,
+  analytics: analyticsRouter,
 });
 
 export type AppRouter = typeof appRouter;

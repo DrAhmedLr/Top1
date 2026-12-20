@@ -8,8 +8,10 @@ import AlgorithmExplorer from './AlgorithmExplorer';
 import BackendInspector, {type BackendSummaryData} from './BackendInspector';
 import CustomerDirectory from './CustomerDirectory';
 import CustomerTimeline from './CustomerTimeline';
+import ExpoFunnelPanel from './ExpoFunnelPanel';
 import GoalOutcomes from './GoalOutcomes';
 import UsageReport, {type UsageReportData} from './UsageReport';
+import {loadExpoFunnelSummary} from '@/lib/expoFunnel';
 import {getOperator} from './access';
 import s from './page.module.css';
 
@@ -17,11 +19,12 @@ export const dynamic = 'force-dynamic';
 export const metadata = {title:'Admin · TOP1',robots:{index:false,follow:false},referrer:'no-referrer' as const};
 
 const tabs = [
-  {id:'customers',title:'Customers',icon:UsersRound,description:'Find a customer and review their shared sessions, screens and actions.'},
-  {id:'goals',title:'Goal outcomes',icon:Target,description:'Review shared goals by deadline, training adherence and forecast accuracy.'},
+  {id:'expo',title:'Expo funnel & cron',icon:ChartNoAxesCombined,description:'Main Expo app (libSQL): opt-in anonymous retention funnel & cron execution health.'},
+  {id:'customers',title:'Customers (Legacy)',icon:UsersRound,description:'Legacy /classic Supabase: find a customer and review shared sessions.'},
+  {id:'goals',title:'Goal outcomes (Legacy)',icon:Target,description:'Legacy /classic Supabase: review shared goals by deadline and forecast accuracy.'},
   {id:'algorithms',title:'Algorithms',icon:SlidersHorizontal,description:'Explore the thresholds behind a result and how a programme learns from training.'},
-  {id:'backend',title:'Backend & metrics',icon:Database,description:'Inspect all 36 metric definitions, 19 muscle physiology landmarks, API routes, and live Supabase table counts.'},
-  {id:'usage',title:'Usage analytics',icon:ChartNoAxesCombined,description:'Explore daily activity and feature adoption across accounts that share usage counts.'},
+  {id:'backend',title:'Backend (Legacy)',icon:Database,description:'Legacy /classic Supabase: inspect metric definitions, routes, and table counts.'},
+  {id:'usage',title:'Usage (Legacy)',icon:ChartNoAxesCombined,description:'Legacy /classic Supabase: daily activity across accounts sharing usage counts.'},
 ] as const;
 type Tab = typeof tabs[number]['id'];
 type ReportProps = {client:SupabaseClient;owner:string;tab:Tab;days:number;customer:string|undefined};
@@ -37,6 +40,14 @@ function ReportError({name}:{name:string}) {
 }
 
 async function Report({client,owner,tab,days,customer}:ReportProps) {
+  if (tab==='expo') {
+    try {
+      const summary = await loadExpoFunnelSummary(days);
+      return <ExpoFunnelPanel summary={summary}/>;
+    } catch {
+      return <ExpoFunnelPanel summary={null}/>;
+    }
+  }
   if (tab==='algorithms') return <AlgorithmExplorer/>;
   if (tab==='backend') {
     const {data,error} = await client.rpc('admin_backend_summary');

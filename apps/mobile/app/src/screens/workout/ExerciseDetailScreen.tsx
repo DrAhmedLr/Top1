@@ -1,11 +1,9 @@
 import React from 'react';
-import { Image, ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { formatWeight, ratingToRank, type RankTier } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
-import { getEquipmentImage, getExerciseFullImage } from '../../assets/assetRegistry';
-import { getExerciseFullUrl, getMuscleGraphicUrl } from '../../assets/v4MediaManifest';
 import {
   AppButton,
   AppCard,
@@ -14,23 +12,23 @@ import {
   ScreenContainer,
   StackHeader,
 } from '../../components/ui';
+import { useLocale } from '../../i18n/LocaleProvider';
+import type { MainStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../stores/authStore';
 import { useWorkoutStore } from '../../stores/workoutStore';
-import { RANK_BG_GRADIENTS, RANK_SOLID_ACCENT } from '../../theme/rankGradients';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
-import type { MainStackParamList } from '../../navigation/types';
 
 export function ExerciseDetailScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
+  const { l } = useLocale();
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const route = useRoute<RouteProp<MainStackParamList, 'ExerciseDetail'>>();
   const { exerciseId } = route.params;
 
   const user = useAuthStore((s) => s.user);
-  const unit = user?.unitWeight ?? 'lbs';
-  const sex = user?.rankingSex === 'Female' ? 'Female' : 'Male';
+  const unit = user?.unitWeight ?? 'kg';
   const addExercise = useWorkoutStore((s) => s.addExercise);
   const openSheet = useWorkoutStore((s) => s.openSheet);
 
@@ -42,165 +40,102 @@ export function ExerciseDetailScreen() {
   const rankEntry = myRanksQuery.data?.find((r) => r.exerciseId === exerciseId);
   const rankInfo = ratingToRank(rankEntry?.peakRating ?? 0);
   const tier = rankInfo.tier as RankTier;
-  const accent = RANK_SOLID_ACCENT[tier] ?? c.constant;
   const history = historyQuery.data ?? [];
-
-  const localFullImg = getExerciseFullImage(exerciseId);
-  const webFullUrl = getExerciseFullUrl(exerciseId);
-  const eqImg = ex ? getEquipmentImage(ex.equipment) : null;
 
   return (
     <ScreenContainer scroll>
       <StackHeader
-        title={ex?.name ?? 'Exercise'}
-        subtitle={ex ? `${ex.equipment} • ${ex.isRankable ? 'Ranked Lift' : 'Accessory'}` : undefined}
+        title={ex?.name ?? l('Exercise', 'Exercice', 'تمرين')}
+        subtitle={ex ? `${ex.equipment} · ${ex.primaryMuscles.join(', ')}` : undefined}
       />
 
       {ex ? (
         <>
-          {/* Full Form Illustration Showcase (supports both V2 bundled + all 630 V4 APK diagrams) */}
-          {localFullImg || webFullUrl ? (
-            <AppCard style={{ padding: 0, overflow: 'hidden', alignItems: 'center' }}>
-              <View
-                style={{
-                  width: '100%',
-                  height: 220,
-                  backgroundColor: 'rgba(12, 8, 22, 0.72)',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Image
-                  source={localFullImg ?? { uri: webFullUrl! }}
-                  resizeMode="contain"
-                  style={{ width: '100%', height: '100%' }}
-                />
-              </View>
-            </AppCard>
-          ) : null}
-
-          <AppCard
-            gradientColors={RANK_BG_GRADIENTS[tier]}
-            glowColor={rankEntry ? accent : undefined}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}
-          >
-            <RankBadge
-              tier={tier}
-              division={rankInfo.division}
-              size={82}
-              showShine={Boolean(rankEntry)}
-            />
-            <View style={{ flex: 1, gap: 4 }}>
-              <AppText size="xsm" weight="bold" style={{ color: accent }}>
-                YOUR PEAK RANK
+          <AppCard style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+            <RankBadge tier={tier} division={rankInfo.division} size={58} />
+            <View style={{ flex: 1, gap: 3 }}>
+              <AppText size="xxsm" weight="xbold" tone="constant">
+                {l('PERSONAL BEST', 'RECORD PERSONNEL', 'أفضل رقم شخصي')}
               </AppText>
               <AppText size="xl" weight="black">
-                {rankInfo.label}
-              </AppText>
-              <AppText size="sm" tone="sub">
                 {rankEntry
-                  ? `${rankEntry.peakRating} SR • Est 1RM ${formatWeight(rankEntry.peakE1rmKg, unit)}`
-                  : 'Log a working set to unlock your rank'}
+                  ? `${formatWeight(rankEntry.peakE1rmKg, unit)} ${l('est. 1RM', '1RM est.', '1RM تقريبي')}`
+                  : l('No logs yet', 'Aucun historique', 'لا توجد سجلات')}
+              </AppText>
+              <AppText size="xsm" tone="sub">
+                {rankEntry
+                  ? rankInfo.label
+                  : l('Log a working set to track progress.', 'Enregistre une série pour suivre.', 'سجّل مجموعة لمتابعة تقدمك.')}
               </AppText>
             </View>
           </AppCard>
 
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <AppButton
-              label="Add to Workout"
-              onPress={() => {
-                addExercise({
-                  exerciseId: ex.id,
-                  exerciseName: ex.name,
-                  equipment: ex.equipment,
-                  primaryMuscles: ex.primaryMuscles,
-                });
-                openSheet();
-              }}
-              style={{ flex: 1.4 }}
-            />
-            <AppButton
-              label="Simulate Rank"
-              variant="secondary"
-              onPress={() => navigation.navigate('RankCalculator', { exerciseId: ex.id })}
-              style={{ flex: 1 }}
-            />
-          </View>
+          <AppButton
+            title={l('Add to Active Workout', 'Ajouter à la séance', 'إضافة للتمرين')}
+            onPress={() => {
+              addExercise({
+                exerciseId: ex.id,
+                exerciseName: ex.name,
+                equipment: ex.equipment,
+                primaryMuscles: ex.primaryMuscles,
+              });
+              openSheet();
+              navigation.goBack();
+            }}
+            fullWidth
+          />
 
-          <AppCard style={{ gap: 12 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <AppText size="md" weight="bold">
-                Target Muscles & Equipment
-              </AppText>
-              {eqImg ? (
+          <AppCard style={{ gap: 10 }}>
+            <AppText size="md" weight="bold">
+              {l('Target Muscles', 'Muscles ciblés', 'العضلات المستهدفة')}
+            </AppText>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {ex.primaryMuscles.map((m) => (
                 <View
+                  key={`p_${m}`}
                   style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 6,
                     paddingHorizontal: 10,
-                    paddingVertical: 4,
+                    paddingVertical: 5,
+                    borderRadius: RADII.pill,
+                    backgroundColor: hexToRgba(c.constant, 0.16),
+                  }}
+                >
+                  <AppText size="xsm" weight="bold" tone="constant">
+                    {m}
+                  </AppText>
+                </View>
+              ))}
+              {ex.secondaryMuscles.map((m) => (
+                <View
+                  key={`s_${m}`}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
                     borderRadius: RADII.pill,
                     backgroundColor: c.thirdBg,
                   }}
                 >
-                  <Image source={eqImg} resizeMode="contain" style={{ width: 18, height: 18 }} />
-                  <AppText size="xsm" weight="bold">
-                    {ex.equipment}
+                  <AppText size="xsm" tone="sub">
+                    {m}
                   </AppText>
                 </View>
-              ) : null}
+              ))}
             </View>
-
-            {/* Isolated APK Male/Female Muscle Graphics */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-              {[...ex.primaryMuscles.map((m) => ({ m, primary: true })), ...ex.secondaryMuscles.map((m) => ({ m, primary: false }))].map(
-                ({ m, primary }) => {
-                  const gUrl = getMuscleGraphicUrl(m, sex);
-                  return (
-                    <View
-                      key={`${primary ? 'p' : 's'}_${m}`}
-                      style={{
-                        width: 96,
-                        padding: 8,
-                        borderRadius: RADII.input,
-                        backgroundColor: primary ? hexToRgba(c.constant, 0.14) : c.thirdBg,
-                        borderWidth: 1,
-                        borderColor: primary ? hexToRgba(c.constant, 0.45) : 'transparent',
-                        alignItems: 'center',
-                        gap: 4,
-                      }}
-                    >
-                      {gUrl ? (
-                        <Image source={{ uri: gUrl }} resizeMode="contain" style={{ width: 58, height: 64 }} />
-                      ) : null}
-                      <AppText size="xxsm" weight="black" tone={primary ? 'constant' : 'sub'}>
-                        {primary ? 'PRIMARY' : 'SECONDARY'}
-                      </AppText>
-                      <AppText size="xsm" weight="bold" align="center" numberOfLines={1}>
-                        {m}
-                      </AppText>
-                    </View>
-                  );
-                }
-              )}
-            </ScrollView>
-
             {ex.instructions ? (
-              <AppText size="sm" tone="sub">
+              <AppText size="sm" tone="sub" style={{ lineHeight: 20 }}>
                 {ex.instructions}
               </AppText>
             ) : null}
           </AppCard>
 
-          <View style={{ gap: 10 }}>
+          <View style={{ gap: 8 }}>
             <AppText size="md" weight="bold">
-              Logged History ({history.length})
+              {l(`History (${history.length})`, `Historique (${history.length})`, `السجل (${history.length})`)}
             </AppText>
             {history.length === 0 ? (
               <AppCard>
                 <AppText size="sm" tone="sub">
-                  No logged sessions yet for this movement.
+                  {l('No sessions logged yet.', 'Aucune séance enregistrée.', 'لا توجد جلسات مسجلة بعد.')}
                 </AppText>
               </AppCard>
             ) : (
@@ -214,13 +149,10 @@ export function ExerciseDetailScreen() {
                       {h.completedAt.slice(0, 10)}
                     </AppText>
                   </View>
-                  <AppText size="xsm" tone="constant">
-                    Best 1RM: {formatWeight(h.bestE1rmKg, unit)} • {h.bestRating} SR
-                  </AppText>
                   {h.sets.map((s, idx) => (
                     <AppText key={s.id} size="xsm" tone="sub">
-                      Set {idx + 1}: {formatWeight(s.weightKg, unit)} × {s.reps} reps
-                      {s.isPr ? '  🏆 PR' : ''}
+                      {l('Set', 'Série', 'مج')} {idx + 1}: {formatWeight(s.weightKg, unit)} × {s.reps}
+                      {s.isPr ? ' · PR' : ''}
                     </AppText>
                   ))}
                 </AppCard>

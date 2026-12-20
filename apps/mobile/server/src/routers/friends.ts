@@ -1,7 +1,9 @@
 import { TRPCError } from '@trpc/server';
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, gte, inArray, or } from 'drizzle-orm';
 import { z } from 'zod';
+import { withTransaction } from '../db/index.js';
 import {
+  blockedUsers,
   friendRequests,
   friendships,
   notifications,
@@ -15,6 +17,7 @@ import {
   safeJsonParse,
 } from '../lib/accessControl.js';
 import { generateId } from '../lib/auth.js';
+import { createNotificationIfAllowed } from '../services/notificationService.js';
 import { protectedProcedure, router } from '../trpc.js';
 
 interface PublicUserRow {
@@ -152,6 +155,8 @@ export const friendsRouter = router({
       return allU
         .filter((u) => {
           if (u.id === ctx.user.id || blockedSet.has(u.id)) return false;
+          // Respect privacy: non-friends only appear if opted in to public discovery/leaderboards
+          if (!friendSet.has(u.id) && !u.isPublicLeaderboard) return false;
           if (!q) return true;
           return (
             u.username.toLowerCase().includes(q) ||
@@ -208,15 +213,14 @@ export const friendsRouter = router({
         status: 'pending',
         createdAt: now,
       });
-      await ctx.db.insert(notifications).values({
-        id: generateId('ntf'),
+      await createNotificationIfAllowed(ctx.db, {
         userId: input.targetUserId,
         actorId: ctx.user.id,
         type: 'friend_request',
+        preferenceKey: 'friends',
         title: 'New Friend Request',
         body: `${ctx.user.displayName} (@${ctx.user.username}) wants to connect.`,
-        payloadJson: JSON.stringify({ userId: ctx.user.id }),
-        createdAt: now,
+        payload: { userId: ctx.user.id },
       });
       return { id };
     }),
@@ -236,19 +240,44 @@ export const friendsRouter = router({
         )
         .limit(1);
       if (!req) throw new TRPCError({ code: 'NOT_FOUND', message: 'Request not found' });
+      if (await isBlockedBetween(ctx.db, ctx.user.id, req.senderId)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Cannot accept request from blocked user' });
+      }
 
       const now = new Date().toISOString();
-      await ctx.db
-        .update(friendRequests)
-        .set({ status: 'accepted' })
-        .where(eq(friendRequests.id, req.id));
+      await withTransaction(ctx.db, async (tx) => {
+        await tx
+          .update(friendRequests)
+          .set({ status: 'accepted' })
+          .where(eq(friendRequests.id, req.id));
 
-      if (!(await areFriends(ctx.db, ctx.user.id, req.senderId))) {
-        await ctx.db.insert(friendships).values([
-          { id: generateId('fr'), userId: ctx.user.id, friendId: req.senderId, createdAt: now },
-          { id: generateId('fr'), userId: req.senderId, friendId: ctx.user.id, createdAt: now },
-        ]);
-      }
+        const [existingA] = await tx
+          .select({ id: friendships.id })
+          .from(friendships)
+          .where(and(eq(friendships.userId, ctx.user.id), eq(friendships.friendId, req.senderId)))
+          .limit(1);
+        if (!existingA) {
+          await tx.insert(friendships).values({
+            id: generateId('fr'),
+            userId: ctx.user.id,
+            friendId: req.senderId,
+            createdAt: now,
+          });
+        }
+        const [existingB] = await tx
+          .select({ id: friendships.id })
+          .from(friendships)
+          .where(and(eq(friendships.userId, req.senderId), eq(friendships.friendId, ctx.user.id)))
+          .limit(1);
+        if (!existingB) {
+          await tx.insert(friendships).values({
+            id: generateId('fr'),
+            userId: req.senderId,
+            friendId: ctx.user.id,
+            createdAt: now,
+          });
+        }
+      });
       return { ok: true };
     }),
 
@@ -285,6 +314,88 @@ export const friendsRouter = router({
       return { ok: true };
     }),
 
+  blockUser: protectedProcedure
+    .input(z.object({ userId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      if (input.userId === ctx.user.id) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot block yourself.' });
+      }
+      const now = new Date().toISOString();
+      await withTransaction(ctx.db, async (tx) => {
+        const [existing] = await tx
+          .select({ id: blockedUsers.id })
+          .from(blockedUsers)
+          .where(
+            and(
+              eq(blockedUsers.blockerId, ctx.user.id),
+              eq(blockedUsers.blockedId, input.userId)
+            )
+          )
+          .limit(1);
+        if (!existing) {
+          await tx.insert(blockedUsers).values({
+            id: generateId('blk'),
+            blockerId: ctx.user.id,
+            blockedId: input.userId,
+            createdAt: now,
+          });
+        }
+        await tx
+          .delete(friendships)
+          .where(
+            or(
+              and(eq(friendships.userId, ctx.user.id), eq(friendships.friendId, input.userId)),
+              and(eq(friendships.userId, input.userId), eq(friendships.friendId, ctx.user.id))
+            )
+          );
+        await tx
+          .delete(friendRequests)
+          .where(
+            or(
+              and(eq(friendRequests.senderId, ctx.user.id), eq(friendRequests.receiverId, input.userId)),
+              and(eq(friendRequests.senderId, input.userId), eq(friendRequests.receiverId, ctx.user.id))
+            )
+          );
+      });
+      return { ok: true };
+    }),
+
+  unblockUser: protectedProcedure
+    .input(z.object({ userId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.db
+        .delete(blockedUsers)
+        .where(
+          and(
+            eq(blockedUsers.blockerId, ctx.user.id),
+            eq(blockedUsers.blockedId, input.userId)
+          )
+        );
+      return { ok: true };
+    }),
+
+  listBlockedUsers: protectedProcedure.query(async ({ ctx }) => {
+    const rows = await ctx.db
+      .select()
+      .from(blockedUsers)
+      .where(eq(blockedUsers.blockerId, ctx.user.id));
+    if (rows.length === 0) return [];
+    const uRows = await ctx.db
+      .select(PUBLIC_USER_SELECT)
+      .from(users)
+      .where(inArray(users.id, rows.map((r) => r.blockedId)));
+    const uMap = new Map(uRows.map((u) => [u.id, u]));
+    return rows.map((r) => {
+      const u = uMap.get(r.blockedId);
+      return {
+        userId: r.blockedId,
+        blockedAt: r.createdAt,
+        username: u?.username ?? 'user',
+        displayName: u?.displayName ?? 'Blocked user',
+      };
+    });
+  }),
+
   nudgeSlacking: protectedProcedure
     .input(z.object({ friendId: z.string() }))
     .mutation(async ({ ctx, input }) => {
@@ -295,15 +406,30 @@ export const friendsRouter = router({
       ) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'You can only nudge accepted friends.' });
       }
-      await ctx.db.insert(notifications).values({
-        id: generateId('ntf'),
+      const cooldownIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+      const [recent] = await ctx.db
+        .select({ id: notifications.id })
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.userId, input.friendId),
+            eq(notifications.actorId, ctx.user.id),
+            eq(notifications.type, 'slacking'),
+            gte(notifications.createdAt, cooldownIso)
+          )
+        )
+        .limit(1);
+      if (recent) {
+        throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'You can nudge this friend once every 24 hours.' });
+      }
+      await createNotificationIfAllowed(ctx.db, {
         userId: input.friendId,
         actorId: ctx.user.id,
         type: 'slacking',
+        preferenceKey: 'slacking',
         title: `${ctx.user.displayName} nudged you!`,
-        body: 'Time to hit the gym and protect your streak.',
-        payloadJson: JSON.stringify({ userId: ctx.user.id }),
-        createdAt: new Date().toISOString(),
+        body: 'Time to train and protect your weekly goal.',
+        payload: { userId: ctx.user.id },
       });
       return { ok: true };
     }),
@@ -331,11 +457,17 @@ export const friendsRouter = router({
         .where(and(eq(friendships.userId, ctx.user.id), eq(friendships.friendId, u.id)))
         .limit(1);
 
+      const isSelf = u.id === ctx.user.id;
+      const isFriend = Boolean(isFr);
+      if (!isSelf && !isFriend && !u.isPublicLeaderboard) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Profile is private.' });
+      }
+
       return {
         ...publicUserCard(u),
         equippedMedalIds: safeJsonParse<string[]>(u.equippedMedalIdsJson, ['', '', '']),
-        isSelf: u.id === ctx.user.id,
-        isFriend: Boolean(isFr),
+        isSelf,
+        isFriend,
       };
     }),
 });

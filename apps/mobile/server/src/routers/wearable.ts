@@ -9,6 +9,7 @@ import {
 import { healthLogs, metricObservations, wearableSnapshots } from '../db/schema.js';
 import { generateId } from '../lib/auth.js';
 import { loadUserTop1Context, nextObservationSequence, syncUserTop1Standings } from '../lib/top1Context.js';
+import { safeMeasurementTimestamp } from '../services/calendarService.js';
 import { protectedProcedure, router } from '../trpc.js';
 
 export const wearableRouter = router({
@@ -38,6 +39,7 @@ export const wearableRouter = router({
             'polar',
             'coros',
             'fitbit',
+            'manual_checkin',
           ])
           .default('apple_watch'),
         hrvRmssdMs: z.number().optional(),
@@ -162,7 +164,8 @@ export const wearableRouter = router({
             metricId,
             value: val,
             unit,
-            measuredAt: `${normalized.date}T08:00:00Z`,
+            measuredAt: safeMeasurementTimestamp(normalized.date, new Date(), ctx.user.timeZone),
+            localDate: normalized.date,
             recordedAt: now,
             sequence: seq,
             method: 'device',
@@ -176,6 +179,102 @@ export const wearableRouter = router({
       const t1 = await loadUserTop1Context(ctx.db, ctx.user);
       return {
         snapshot: normalized,
+        readiness: evaluateWearableReadiness(t1.wearableHistory, t1.today),
+      };
+    }),
+
+  logSubjectiveCheckIn: protectedProcedure
+    .input(
+      z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        sleepQuality: z.enum(['poor', 'ok', 'great']),
+        energy: z.enum(['low', 'normal', 'high']),
+        soreness: z.enum(['none', 'mild', 'high']).default('none'),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const sleepMinutes =
+        input.sleepQuality === 'great' ? 495 : input.sleepQuality === 'ok' ? 430 : 320;
+      const sleepEfficiency =
+        input.sleepQuality === 'great' ? 94 : input.sleepQuality === 'ok' ? 88 : 75;
+      const cardioLoadTrimp =
+        input.energy === 'low' ? 115 : input.energy === 'high' ? 50 : 75;
+      const hrvEquivalent =
+        input.energy === 'high' && input.soreness === 'none'
+          ? 76
+          : input.energy === 'low' || input.soreness === 'high'
+            ? 44
+            : 60;
+      const now = new Date().toISOString();
+
+      const [existing] = await ctx.db
+        .select()
+        .from(wearableSnapshots)
+        .where(
+          and(
+            eq(wearableSnapshots.userId, ctx.user.id),
+            eq(wearableSnapshots.dateIso, input.date)
+          )
+        )
+        .limit(1);
+
+      if (existing) {
+        await ctx.db
+          .update(wearableSnapshots)
+          .set({
+            source: 'manual_checkin',
+            hrvRmssdMs: existing.hrvRmssdMs ?? hrvEquivalent,
+            totalSleepMinutes: sleepMinutes,
+            sleepEfficiencyPercent: sleepEfficiency,
+            cardioLoadTrimp,
+            updatedAt: now,
+          })
+          .where(eq(wearableSnapshots.id, existing.id));
+      } else {
+        await ctx.db.insert(wearableSnapshots).values({
+          id: generateId('wbl'),
+          userId: ctx.user.id,
+          dateIso: input.date,
+          source: 'manual_checkin',
+          hrvRmssdMs: hrvEquivalent,
+          totalSleepMinutes: sleepMinutes,
+          sleepEfficiencyPercent: sleepEfficiency,
+          cardioLoadTrimp,
+          updatedAt: now,
+        });
+      }
+
+      const [hl] = await ctx.db
+        .select()
+        .from(healthLogs)
+        .where(and(eq(healthLogs.userId, ctx.user.id), eq(healthLogs.dateIso, input.date)))
+        .limit(1);
+      if (hl) {
+        await ctx.db
+          .update(healthLogs)
+          .set({ sleepMinutes, updatedAt: now })
+          .where(eq(healthLogs.id, hl.id));
+      } else {
+        await ctx.db.insert(healthLogs).values({
+          id: generateId('hlg'),
+          userId: ctx.user.id,
+          dateIso: input.date,
+          steps: 0,
+          activeCalories: 0,
+          sleepMinutes,
+          waterMl: 0,
+          restingHr: null,
+          updatedAt: now,
+        });
+      }
+
+      const t1 = await loadUserTop1Context(ctx.db, ctx.user);
+      return {
+        ok: true,
+        date: input.date,
+        sleepQuality: input.sleepQuality,
+        energy: input.energy,
+        soreness: input.soreness,
         readiness: evaluateWearableReadiness(t1.wearableHistory, t1.today),
       };
     }),

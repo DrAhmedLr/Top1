@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
+import { parseLocaleNumber } from '@apexlift/shared';
 import { AppButton, AppInput, AppModal, AppText } from '../ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
@@ -32,8 +33,8 @@ export function CableStackGuideModal({
   const [ratioIdx, setRatioIdx] = useState(1); // default 2:1
   const [handles, setHandles] = useState<1 | 2>(1);
 
-  const rawStack = parseFloat(stackInput);
-  const stackNum = Number.isFinite(rawStack) ? Math.max(0, rawStack) : 0;
+  const rawStack = parseLocaleNumber(stackInput);
+  const stackNum = rawStack !== null ? Math.max(0, rawStack) : 0;
   const ratio = PULLEY_RATIOS[ratioIdx];
   const effectiveLoad = Number((stackNum * ratio.multiplier * handles).toFixed(1));
 

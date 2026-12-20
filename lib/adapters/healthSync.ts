@@ -13,7 +13,8 @@ export type WearableSource =
   | 'polar'
   | 'coros'
   | 'fitbit'
-  | 'quest_diagnostics';
+  | 'quest_diagnostics'
+  | 'manual_checkin';
 
 export interface ExternalHealthPayload {
   source: WearableSource;

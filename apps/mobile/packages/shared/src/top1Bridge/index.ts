@@ -445,6 +445,7 @@ export interface DetectedTop1Benchmark {
  * qualifies as a competitive Top1.Fit benchmark observation.
  */
 export function detectTop1BenchmarkFromSets(params: {
+  exerciseId?: string;
   exerciseName: string;
   bodyweightKg: number;
   sets: ReadonlyArray<{
@@ -455,22 +456,22 @@ export function detectTop1BenchmarkFromSets(params: {
     isCompleted?: boolean;
   }>;
 }): DetectedTop1Benchmark | null {
-  const name = params.exerciseName.toLowerCase();
+  const id = (params.exerciseId ?? '').toLowerCase();
+  const name = params.exerciseName.toLowerCase().trim();
   const bw = Math.max(35, params.bodyweightKg || 75);
   const working = params.sets.filter(
     (s) => s.isCompleted !== false && s.setType !== 'warmup'
   );
   if (!working.length) return null;
 
+  // Never clamp 11-15 reps to 10 — only accept sets strictly inside the Epley 1..10 domain
   const bestLoadSet = () => {
     let best: { weightKg: number; reps: number; e1rm: number } | null = null;
     for (const s of working) {
-      if (s.weightKg <= 0 || s.reps <= 0 || s.reps > 15) continue;
-      // lib/derivations.ts enforces Epley bounds at 1..10 reps; clamp cleanly to avoid RangeError on 11-15 rep sets.
-      const clampedReps = Math.min(10, Math.max(1, Math.round(s.reps)));
+      if (s.weightKg <= 0 || !Number.isInteger(s.reps) || s.reps < 1 || s.reps > 10) continue;
       try {
-        const est = epley(s.weightKg, clampedReps);
-        if (!best || est > best.e1rm) best = { weightKg: s.weightKg, reps: clampedReps, e1rm: est };
+        const est = epley(s.weightKg, s.reps);
+        if (!best || est > best.e1rm) best = { weightKg: s.weightKg, reps: s.reps, e1rm: est };
       } catch {
         continue;
       }
@@ -478,7 +479,14 @@ export function detectTop1BenchmarkFromSets(params: {
     return best;
   };
 
-  if (/\bbarbell\b.*\bbench\s*press\b|\bbench\s*press\s*\(barbell\)|\bflat\s*barbell\s*bench/i.test(name) || name === 'bench press') {
+  // Flat Barbell Bench Press ONLY (strictly exclude incline, decline, close-grip, dumbbell, smith, floor, etc.)
+  const isBenchVariantExcluded = /incline|decline|close[\s-]?grip|reverse|floor|smith|dumbbell|wide|spoto|board|pin|guillotine|machine|cable|band/i.test(name);
+  if (
+    !isBenchVariantExcluded &&
+    (id === 'ex_bench_press' ||
+      /\bflat\s*barbell\s*bench\s*press\b|\bbarbell\s*bench\s*press\b|\bbench\s*press\s*\(barbell\)/i.test(name) ||
+      name === 'bench press')
+  ) {
     const b = bestLoadSet();
     if (!b) return null;
     const ratio = Number((b.e1rm / bw).toFixed(3));
@@ -492,7 +500,12 @@ export function detectTop1BenchmarkFromSets(params: {
     }
   }
 
-  if (/\b(barbell\s*)?(back\s*)?squat\b/i.test(name) && !/split|goblet|hack|front|pistol|bodyweight|box|sissy|bulgarian/i.test(name)) {
+  // Barbell Back Squat ONLY
+  const isSquatExcluded = /split|goblet|hack|front|pistol|bodyweight|box|sissy|bulgarian|belt|dumbbell|kettlebell|smith|pendulum|half|overhead|jump|thrust|trx|single|zercher|jefferson|landmine|safety|v[\s-]?squat|pin|heel|sumo|pause/i.test(name);
+  if (
+    !isSquatExcluded &&
+    (id === 'ex_squat' || /\b(barbell\s*)?back\s*squat\b|\bbarbell\s*squat\b/i.test(name))
+  ) {
     const b = bestLoadSet();
     if (!b) return null;
     const ratio = Number((b.e1rm / bw).toFixed(3));
@@ -506,7 +519,12 @@ export function detectTop1BenchmarkFromSets(params: {
     }
   }
 
-  if (/\b(barbell\s*|conventional\s*|sumo\s*)?deadlift\b/i.test(name) && !/romanian|rdl|stiff|dumbbell|single/i.test(name)) {
+  // Barbell Deadlift ONLY (conventional / sumo)
+  const isDeadliftExcluded = /romanian|rdl|stiff|dumbbell|kettlebell|single|hex|trap|snatch|deficit|rack|block|behind|zercher|jefferson|pause|smith|banded/i.test(name);
+  if (
+    !isDeadliftExcluded &&
+    (id === 'ex_deadlift' || /\b(barbell\s*|conventional\s*|sumo\s*)deadlift\b/i.test(name) || name === 'deadlift')
+  ) {
     const b = bestLoadSet();
     if (!b) return null;
     const ratio = Number((b.e1rm / bw).toFixed(3));
@@ -520,18 +538,22 @@ export function detectTop1BenchmarkFromSets(params: {
     }
   }
 
-  if (/\bpull[\s-]?ups?\b|\bchin[\s-]?ups?\b/i.test(name) && !/assisted|pulldown|machine/i.test(name)) {
-    const weighted = working.filter((s) => s.weightKg > 0 && s.reps > 0 && s.reps <= 12);
+  // Strict Overhand Pull-Ups ONLY (exclude chin-ups, assisted, pulldowns, dead hang, kipping, negative)
+  const isPullupExcluded = /chin|assisted|pulldown|machine|band|jumping|negative|commando|kipping|butterfly|dead\s*hang|neutral/i.test(name);
+  if (
+    !isPullupExcluded &&
+    (id === 'ex_pull_ups' || /\b(strict\s*|weighted\s*)?pull[\s-]?ups?\b/i.test(name))
+  ) {
+    const weighted = working.filter((s) => s.weightKg > 0 && Number.isInteger(s.reps) && s.reps >= 1 && s.reps <= 10);
     if (weighted.length) {
       let bestRatio = 0;
       let bestPair: [number, number] = [0, 1];
       for (const s of weighted) {
-        const clampedReps = Math.min(10, Math.max(1, Math.round(s.reps)));
         try {
-          const r = weightedPullupRatio(s.weightKg, clampedReps, bw);
+          const r = weightedPullupRatio(s.weightKg, s.reps, bw);
           if (r > bestRatio) {
             bestRatio = r;
-            bestPair = [s.weightKg, clampedReps];
+            bestPair = [s.weightKg, s.reps];
           }
         } catch {
           continue;
@@ -546,30 +568,43 @@ export function detectTop1BenchmarkFromSets(params: {
         };
       }
     }
-    const maxReps = Math.max(...working.map((s) => s.reps), 0);
-    if (maxReps >= 1 && maxReps <= 100) {
+    // Bodyweight reps only when weightKg === 0
+    const bwReps = working.filter((s) => s.weightKg === 0 && s.reps >= 1 && s.reps <= 100);
+    if (bwReps.length) {
+      const maxReps = Math.max(...bwReps.map((s) => s.reps), 0);
       return { metricId: 'pullups', value: maxReps, unit: 'reps' };
     }
   }
 
-  if (/\bpush[\s-]?ups?\b/i.test(name) && !/knee|incline|wall/i.test(name)) {
-    const maxReps = Math.max(...working.map((s) => s.reps), 0);
-    if (maxReps >= 1 && maxReps <= 150) {
-      return { metricId: 'pushups', value: maxReps, unit: 'reps' };
+  // Strict Bodyweight Push-Ups ONLY
+  const isPushupExcluded = /knee|incline|decline|wall|weighted|diamond|archer|clap|plyo|pike|handstand|ring|deficit|one[\s-]?arm|band|machine|wide|close|tricep/i.test(name);
+  if (
+    !isPushupExcluded &&
+    (id === 'ex_push_ups' || /\b(strict\s*)?push[\s-]?ups?\b/i.test(name))
+  ) {
+    const bwReps = working.filter((s) => s.weightKg === 0 && s.reps >= 1 && s.reps <= 150);
+    if (bwReps.length) {
+      return { metricId: 'pushups', value: Math.max(...bwReps.map((s) => s.reps)), unit: 'reps' };
     }
   }
 
-  if (/\bdips?\b/i.test(name) && !/assisted|bench|machine/i.test(name)) {
-    const maxReps = Math.max(...working.map((s) => s.reps), 0);
-    if (maxReps >= 1 && maxReps <= 100) {
-      return { metricId: 'dips', value: maxReps, unit: 'reps' };
+  // Strict Parallel Bar Dips ONLY
+  const isDipExcluded = /assisted|bench|machine|ring|chair|tricep|weighted|band/i.test(name);
+  if (
+    !isDipExcluded &&
+    (id === 'ex_dips' || /\b(parallel\s*bar\s*|strict\s*)?dips?\b/i.test(name))
+  ) {
+    const bwReps = working.filter((s) => s.weightKg === 0 && s.reps >= 1 && s.reps <= 100);
+    if (bwReps.length) {
+      return { metricId: 'dips', value: Math.max(...bwReps.map((s) => s.reps)), unit: 'reps' };
     }
   }
 
-  if (/\bdead\s*hang\b/i.test(name)) {
-    const maxSec = Math.max(...working.map((s) => s.durationSeconds ?? s.reps), 0);
-    if (maxSec >= 5 && maxSec <= 1200) {
-      return { metricId: 'dead_hang', value: maxSec, unit: 's' };
+  // Timed Dead Hang ONLY — MUST have explicit durationSeconds (never read reps as seconds!)
+  if (id === 'apk_dead_hang' || /\bdead\s*hang\b/i.test(name)) {
+    const timed = working.filter((s) => typeof s.durationSeconds === 'number' && s.durationSeconds >= 5 && s.durationSeconds <= 1200);
+    if (timed.length) {
+      return { metricId: 'dead_hang', value: Math.max(...timed.map((s) => s.durationSeconds!)), unit: 's' };
     }
   }
 

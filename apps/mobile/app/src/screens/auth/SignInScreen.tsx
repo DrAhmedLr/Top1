@@ -10,6 +10,7 @@ import {
   ScreenContainer,
   StackHeader,
 } from '../../components/ui';
+import { useLocale } from '../../i18n/LocaleProvider';
 import type { AuthStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../stores/authStore';
 
@@ -19,6 +20,7 @@ const DEMO_AUTH_ENABLED =
   (typeof __DEV__ !== 'undefined' && __DEV__) || process.env.EXPO_PUBLIC_ENABLE_DEMO_AUTH === 'true';
 
 export function SignInScreen({ navigation }: Props) {
+  const { l } = useLocale();
   const setSession = useAuthStore((s) => s.setSession);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -36,7 +38,13 @@ export function SignInScreen({ navigation }: Props) {
 
   const handleSubmit = () => {
     if (!identifier.trim() || !password) {
-      setErrorMsg('Please enter your email/username and password.');
+      setErrorMsg(
+        l(
+          'Please enter your email/username and password.',
+          'Veuillez saisir votre courriel/identifiant et mot de passe.',
+          'يرجى إدخال البريد الإلكتروني أو اسم المستخدم وكلمة المرور.'
+        )
+      );
       return;
     }
     setErrorMsg(null);
@@ -45,20 +53,24 @@ export function SignInScreen({ navigation }: Props) {
 
   return (
     <View style={{ flex: 1 }}>
-      <StackHeader title="Sign In" onBack={() => navigation.goBack()} />
+      <StackHeader title={l('Sign In', 'Connexion', 'تسجيل الدخول')} onBack={() => navigation.goBack()} />
       <ScreenContainer scroll safeTop={false} contentStyle={{ paddingTop: 28, maxWidth: 480, alignSelf: 'center', width: '100%' }}>
         <View style={{ gap: 6 }}>
           <AppText size="lg" weight="black">
-            Welcome back, lifter
+            {l('Welcome back', 'Bon retour', 'مرحباً بعودتك')}
           </AppText>
           <AppText size="sm" tone="sub">
-            Sign in to sync your ranks, streaks, presets, and friends.
+            {l(
+              'Sign in to continue your challenge progression and workout logs.',
+              'Connecte-toi pour retrouver tes séances et ta progression.',
+              'سجل دخولك لمتابعة تمارينك وتقدمك.'
+            )}
           </AppText>
         </View>
 
         <AppCard variant="second_outlined" style={{ gap: 14 }}>
           <AppInput
-            label="Email or Username"
+            label={l('Email or Username', 'Courriel ou nom d’utilisateur', 'البريد أو اسم المستخدم')}
             placeholder="athlete@top1.fit"
             autoCapitalize="none"
             autoCorrect={false}
@@ -68,8 +80,8 @@ export function SignInScreen({ navigation }: Props) {
           />
 
           <AppInput
-            label="Password"
-            placeholder="Enter password"
+            label={l('Password', 'Mot de passe', 'كلمة المرور')}
+            placeholder={l('Enter password', 'Saisir le mot de passe', 'أدخل كلمة المرور')}
             isPassword
             leftIconName="lock-closed-outline"
             value={password}
@@ -88,12 +100,12 @@ export function SignInScreen({ navigation }: Props) {
             style={{ alignSelf: 'flex-end' }}
           >
             <AppText size="sm" weight="bold" tone="constant">
-              Forgot Password?
+              {l('Forgot Password?', 'Mot de passe oublié ?', 'نسيت كلمة المرور؟')}
             </AppText>
           </Pressable>
 
           <AppButton
-            title="Sign In"
+            title={l('Sign In', 'Se connecter', 'تسجيل الدخول')}
             size="lg"
             loading={signInMutation.isPending}
             onPress={handleSubmit}

@@ -66,10 +66,10 @@ export function AppButton({
   const [pressed, setPressed] = useState(false);
   const translateY = useRef(new Animated.Value(0)).current;
 
-  const height = size === 'sm' ? 42 : size === 'lg' ? 56 : 50;
-  const paddingHorizontal = size === 'sm' ? 14 : size === 'lg' ? 24 : 18;
+  const height = size === 'sm' ? 40 : size === 'lg' ? 52 : 46;
+  const paddingHorizontal = size === 'sm' ? 14 : size === 'lg' ? 22 : 18;
   const isBeveled = variant !== 'ghost';
-  const bevelDepth = !isBeveled ? 0 : size === 'sm' ? 3 : 5;
+  const bevelDepth = !isBeveled ? 0 : size === 'sm' ? 2 : size === 'lg' ? 4 : 3;
 
   const gradientMap: Record<ButtonVariant, [string, string]> = {
     primary: [c.constantOvertone, c.constant],
@@ -146,7 +146,12 @@ export function AppButton({
         onPressIn={onPressIn}
         onPressOut={onPressOut}
         disabled={disabled || loading}
-        style={{ width: '100%' }}
+        style={[
+          { width: '100%' },
+          Platform.OS === 'web' && !disabled && !loading
+            ? ({ cursor: 'pointer' } as ViewStyle)
+            : undefined,
+        ]}
       >
         {/* Bottom 3D Bevel Lip */}
         {isBeveled ? (
@@ -156,7 +161,7 @@ export function AppButton({
               left: 0,
               right: 0,
               top: bevelDepth,
-              height,
+              bottom: 0,
               borderRadius: RADII.card,
               backgroundColor: undertoneMap[variant],
             }}
@@ -166,7 +171,7 @@ export function AppButton({
         {/* Interactive Top Face */}
         <Animated.View
           style={{
-            height,
+            minHeight: height,
             borderRadius: RADII.card,
             overflow: 'hidden',
             borderWidth: variant === 'outline' ? 1.5 : variant === 'ghost' ? 0 : 1,
@@ -185,8 +190,9 @@ export function AppButton({
             start={{ x: 0, y: 0 }}
             end={{ x: 0, y: 1 }}
             style={{
-              flex: 1,
+              minHeight: height,
               paddingHorizontal,
+              paddingVertical: 8,
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
@@ -206,7 +212,8 @@ export function AppButton({
                   size={size === 'sm' ? 'sm' : 'md'}
                   weight="xbold"
                   tone={textToneMap[variant]}
-                  style={{ letterSpacing: 0.2 }}
+                  align="center"
+                  style={{ letterSpacing: 0.2, flexShrink: 1 }}
                 >
                   {resolvedLabel}
                 </AppText>

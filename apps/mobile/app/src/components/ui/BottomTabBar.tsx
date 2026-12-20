@@ -110,11 +110,9 @@ function SculptedTabIcon({
 }
 
 const TAB_LABELS: Record<string, [string, string, string]> = {
-  HomeTab: ['Home', 'Accueil', 'الرئيسية'],
-  WorkoutsTab: ['Workouts', 'Séances', 'التمارين'],
-  RanksTab: ['Ranks', 'Rangs', 'التصنيف'],
-  NutritionTab: ['Nutrition', 'Nutrition', 'التغذية'],
-  ProfileTab: ['Profile', 'Profil', 'الملف'],
+  HomeTab: ['Today', 'Aujourd’hui', 'اليوم'],
+  WorkoutsTab: ['Train', 'Entraîner', 'تدرّب'],
+  RanksTab: ['Progress', 'Progrès', 'التقدم'],
 };
 
 function TabBarButton({
@@ -274,7 +272,7 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
   const session = useWorkoutStore((s) => s.session);
   const restTimerEndAt = useWorkoutStore((s) => s.restTimerEndAt);
   const openSheet = useWorkoutStore((s) => s.openSheet);
-  const { muted, toggleMute, play } = useSoundscape();
+  const { muted, toggleMute, playSound: play } = useSoundscape();
   const pulseDot = usePulseEffect(0.75, 1.35, 1400);
 
   const getTabLabel = (name: string) => {
@@ -328,11 +326,11 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
           />
           <View style={{ flex: 1 }}>
             <AppText size="sm" weight="xbold" numberOfLines={1}>
-              {session.title || 'Active Workout'}
+              {session.title || l('Active Workout', 'Séance en cours', 'تمرين نشط')}
             </AppText>
             <AppText size="xsm" tone="sub" tabular>
-              {formatDuration(elapsedSec)} • {completedSets} sets
-              {restSec > 0 ? ` • Rest ${formatDuration(restSec)}` : ''}
+              {formatDuration(elapsedSec)} • {completedSets} {l('sets', 'séries', 'مجموعات')}
+              {restSec > 0 ? ` • ${l('Rest', 'Repos', 'راحة')} ${formatDuration(restSec)}` : ''}
             </AppText>
           </View>
         </View>
@@ -349,7 +347,7 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
           }}
         >
           <AppText size="xsm" weight="xbold" tone="constantT">
-            Resume Session
+            {l('Resume Session', 'Reprendre', 'متابعة')}
           </AppText>
           <Ionicons name={isDesktop ? 'arrow-forward' : 'chevron-up'} size={14} color={c.constantText} />
         </View>
@@ -393,7 +391,7 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
                   TOP1%
                 </AppText>
                 <AppText size="xxsm" weight="bold" tone="constant">
-                  PERFORMANCE OS
+                  {l('TEST · TRAIN · RETEST', 'TESTER · ENTRAÎNER', 'اختبر · تدرّب · أعد')}
                 </AppText>
               </View>
             </View>
@@ -454,9 +452,12 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
           {activeDock}
         </View>
 
-        {/* Athlete Quick Status Footer */}
+        {/* Athlete Settings Shortcut Footer */}
         <Pressable
-          onPress={() => navigation.navigate('ProfileTab')}
+          onPress={() => {
+            const parent = navigation.getParent();
+            if (parent) parent.navigate('ProfileSettings' as never);
+          }}
           style={{
             flexDirection: 'row',
             alignItems: 'center',
@@ -470,18 +471,20 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
         >
           <AvatarView
             config={user?.avatarConfig}
-            borderId={user?.equippedBorderId}
-            presetKey={user?.rankingSex === 'Female' ? 'femalev31' : 'malev31'}
+            name={user?.displayName}
             size={36}
           />
           <View style={{ flex: 1 }}>
             <AppText size="sm" weight="xbold" numberOfLines={1}>
-              {user?.displayName ?? 'Athlete'}
+              {user?.displayName ?? l('Athlete', 'Athlète', 'رياضي')}
             </AppText>
             <AppText size="xxsm" tone="sub" numberOfLines={1}>
-              LV {user?.level ?? 1} • {user?.streaks ?? 0}d 🔥 • {user?.credits ?? 0} cr
+              {user?.overallTierLabel && user.overallTierLabel !== 'Unranked'
+                ? user.overallTierLabel
+                : l('Profile & Settings', 'Profil & réglages', 'الملف والإعدادات')}
             </AppText>
           </View>
+          <Ionicons name="settings-outline" size={18} color={c.subText} />
         </Pressable>
       </View>
     );

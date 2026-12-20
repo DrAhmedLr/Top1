@@ -4,6 +4,7 @@ import { foodBundles, foodLogs, foods, healthLogs, macroGoals, metricObservation
 import { safeJsonParse } from '../lib/accessControl.js';
 import { generateId } from '../lib/auth.js';
 import { nextObservationSequence } from '../lib/top1Context.js';
+import { safeMeasurementTimestamp } from '../services/calendarService.js';
 import { protectedProcedure, router } from '../trpc.js';
 
 export const foodRouter = router({
@@ -87,7 +88,10 @@ export const foodRouter = router({
         .from(foods)
         .where(eq(foods.barcode, input.barcode))
         .limit(1);
-      return found ?? null;
+      if (!found || (found.authorId !== null && found.authorId !== ctx.user.id)) {
+        return null;
+      }
+      return found;
     }),
 
   createCustom: protectedProcedure
@@ -377,7 +381,8 @@ export const foodRouter = router({
           metricId: s.metricId,
           value: s.value,
           unit: s.unit,
-          measuredAt: `${input.dateIso}T08:00:00.000Z`,
+          measuredAt: safeMeasurementTimestamp(input.dateIso, new Date(), ctx.user.timeZone),
+          localDate: input.dateIso,
           recordedAt: now,
           sequence: seq,
           method: 'device',

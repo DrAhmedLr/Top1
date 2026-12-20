@@ -3,14 +3,20 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   commentLikes,
-  notifications,
   postComments,
   postReactions,
   users,
   workoutPosts,
 } from '../db/schema.js';
-import { assertCanViewPost, PUBLIC_USER_SELECT, safeJsonParse } from '../lib/accessControl.js';
+import {
+  assertCanViewPost,
+  getBlockedUserIds,
+  isBlockedBetween,
+  PUBLIC_USER_SELECT,
+  safeJsonParse,
+} from '../lib/accessControl.js';
 import { generateId } from '../lib/auth.js';
+import { createNotificationIfAllowed } from '../services/notificationService.js';
 import { protectedProcedure, router } from '../trpc.js';
 
 export const postInteractionsRouter = router({
@@ -60,15 +66,14 @@ export const postInteractionsRouter = router({
       });
 
       if (post.userId !== ctx.user.id) {
-        await ctx.db.insert(notifications).values({
-          id: generateId('ntf'),
+        await createNotificationIfAllowed(ctx.db, {
           userId: post.userId,
           actorId: ctx.user.id,
           type: 'reaction',
+          preferenceKey: 'reactions',
           title: `${ctx.user.displayName} reacted ${input.reactionKey}`,
           body: `On "${post.title}"`,
-          payloadJson: JSON.stringify({ postId: post.id }),
-          createdAt: now,
+          payload: { postId: post.id },
         });
       }
 
@@ -86,11 +91,14 @@ export const postInteractionsRouter = router({
       if (!post) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workout post not found' });
       await assertCanViewPost(ctx.db, ctx.user.id, post);
 
-      const rows = await ctx.db
-        .select()
-        .from(postComments)
-        .where(eq(postComments.postId, input.postId))
-        .orderBy(asc(postComments.createdAt));
+      const blockedSet = await getBlockedUserIds(ctx.db, ctx.user.id);
+      const rows = (
+        await ctx.db
+          .select()
+          .from(postComments)
+          .where(eq(postComments.postId, input.postId))
+          .orderBy(asc(postComments.createdAt))
+      ).filter((r) => !blockedSet.has(r.userId));
 
       const authorIds = Array.from(new Set(rows.map((r) => r.userId)));
       const authorRows = authorIds.length
@@ -144,15 +152,14 @@ export const postInteractionsRouter = router({
       });
 
       if (post.userId !== ctx.user.id) {
-        await ctx.db.insert(notifications).values({
-          id: generateId('ntf'),
+        await createNotificationIfAllowed(ctx.db, {
           userId: post.userId,
           actorId: ctx.user.id,
           type: 'comment',
+          preferenceKey: 'comments',
           title: `${ctx.user.displayName} commented`,
           body: input.body.slice(0, 80),
-          payloadJson: JSON.stringify({ postId: post.id }),
-          createdAt: now,
+          payload: { postId: post.id },
         });
       }
 
@@ -176,6 +183,9 @@ export const postInteractionsRouter = router({
         .limit(1);
       if (!post) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workout post not found' });
       await assertCanViewPost(ctx.db, ctx.user.id, post);
+      if (await isBlockedBetween(ctx.db, ctx.user.id, c.userId)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Comment not found' });
+      }
 
       const [existingLike] = await ctx.db
         .select()

@@ -36,6 +36,39 @@ export function formatDuration(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+export function parseLocaleNumber(raw: string | number | null | undefined): number | null {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/[\s\u00A0\u202F]/g, '');
+  if (!cleaned) return null;
+  if (!/^[+-]?[0-9.,]+$/.test(cleaned)) return null;
+
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+  let normalized = cleaned;
+
+  if (hasComma && !hasDot) {
+    // Reject multiple commas like "1,2,3"
+    if ((cleaned.match(/,/g) ?? []).length > 1) return null;
+    normalized = cleaned.replace(',', '.');
+  } else if (hasDot && !hasComma) {
+    if ((cleaned.match(/\./g) ?? []).length > 1) return null;
+  } else if (hasComma && hasDot) {
+    const lastComma = cleaned.lastIndexOf(',');
+    const lastDot = cleaned.lastIndexOf('.');
+    if (lastComma > lastDot) {
+      // European "1.234,5"
+      normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      // US/UK "1,234.5"
+      normalized = cleaned.replace(/,/g, '');
+    }
+  }
+
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export function xpToLevel(xp: number): {
   level: number;
   currentLevelXp: number;
