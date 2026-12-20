@@ -79,9 +79,9 @@ export function MuscleBodygraphSvg({
   const instanceId = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const idPrefix = `bg_${instanceId}_${mode}_${side}`;
 
-  const bodyFill = theme.dark ? '#1C162B' : '#E7E5F5';
-  const contourStroke = theme.dark ? '#4B4363' : '#9B96B8';
-  const unrankedMuscleFill = theme.dark ? '#312A45' : '#CBCBE0';
+  const bodyFill = theme.dark ? '#16171C' : '#ECEEF2';
+  const contourStroke = theme.dark ? '#2C2D35' : '#C7C9D1';
+  const unrankedMuscleFill = theme.dark ? '#23242C' : '#D9DCE3';
 
   return (
     <View style={{ alignItems: 'center', justifyContent: 'center' }}>

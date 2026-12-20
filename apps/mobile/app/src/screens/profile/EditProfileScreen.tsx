@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { kgToLbs, lbsToKg, parseLocaleNumber, type RankingSex, type WeightUnit } from '@apexlift/shared';
+import { kgToLbs, lbsToKg, type RankingSex, type WeightUnit } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
+import { HapticRulerInput } from '../../components/inputs';
 import {
   AppButton,
   AppCard,
@@ -20,12 +21,12 @@ import { hexToRgba, RADII } from '../../theme/tokens';
 import { type WorkspaceEquipment } from '../../utils/tierPresentation';
 
 const GEAR_CHOICES: Array<{ id: WorkspaceEquipment; label: [string, string, string] }> = [
-  { id: 'none', label: ['Bodyweight', 'Poids du corps', 'وزن الجسم'] },
-  { id: 'pullup_bar', label: ['Pull-Up Bar', 'Barre traction', 'بار عقلة'] },
+  { id: 'none', label: ['Bodyweight', 'Poids corps', 'وزن الجسم'] },
+  { id: 'pullup_bar', label: ['Bar', 'Barre traction', 'بار عقلة'] },
   { id: 'dumbbells', label: ['Dumbbells', 'Haltères', 'دمبل'] },
   { id: 'barbell', label: ['Barbell', 'Barre', 'بار'] },
-  { id: 'machines', label: ['Machines / Cables', 'Machines / Poulies', 'أجهزة وكابلات'] },
-  { id: 'outdoor', label: ['Outdoor / Track', 'Extérieur', 'خارجي / جري'] },
+  { id: 'machines', label: ['Machines', 'Machines', 'أجهزة'] },
+  { id: 'outdoor', label: ['Track', 'Extérieur', 'خارجي'] },
 ];
 
 export function EditProfileScreen() {
@@ -43,14 +44,12 @@ export function EditProfileScreen() {
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
   const [unitWeight, setUnitWeight] = useState<WeightUnit>(user?.unitWeight ?? 'kg');
   const [rankingSex, setRankingSex] = useState<RankingSex>(user?.rankingSex ?? 'Male');
-  const [age, setAge] = useState(String(user?.age ?? 25));
-  const [bwInput, setBwInput] = useState(
-    String(
-      Math.round(
-        (user?.unitWeight ?? 'kg') === 'lbs'
-          ? kgToLbs(user?.bodyweightKg ?? 75)
-          : (user?.bodyweightKg ?? 75)
-      )
+  const [age, setAge] = useState(user?.age ?? 25);
+  const [bwDisplay, setBwDisplay] = useState(
+    Math.round(
+      (user?.unitWeight ?? 'kg') === 'lbs'
+        ? kgToLbs(user?.bodyweightKg ?? 75)
+        : (user?.bodyweightKg ?? 75)
     )
   );
   const [weeklyGoal, setWeeklyGoal] = useState(user?.weeklyWorkoutGoal ?? 4);
@@ -77,9 +76,7 @@ export function EditProfileScreen() {
   };
 
   const handleSave = async () => {
-    const rawBw = parseLocaleNumber(bwInput) ?? 75;
-    const bwKg = unitWeight === 'lbs' ? lbsToKg(rawBw) : rawBw;
-
+    const bwKg = unitWeight === 'lbs' ? lbsToKg(bwDisplay) : bwDisplay;
     try {
       const [updated] = await Promise.all([
         updateProfile.mutateAsync({
@@ -87,8 +84,8 @@ export function EditProfileScreen() {
           rankingSex,
           unitWeight,
           unitMeasure: unitWeight === 'lbs' ? 'in' : 'cm',
-          age: Math.max(14, Math.min(99, parseInt(age, 10) || 25)),
-          bodyweightKg: Math.max(35, Math.min(250, bwKg)),
+          age: Math.max(14, Math.min(99, age)),
+          bodyweightKg: Math.max(35, Math.min(250, Number(bwKg.toFixed(1)))),
           weeklyWorkoutGoal: weeklyGoal,
         }),
         updateWorkspace.mutateAsync({
@@ -98,30 +95,27 @@ export function EditProfileScreen() {
       ]);
       setUser(updated);
       void utils.top1.getOverview.invalidate();
+      void utils.top1.listMetrics.invalidate();
       void utils.gamification.getWeeklyReport.invalidate();
-      showAlert({
-        title: l('Saved', 'Enregistré', 'تم الحفظ'),
-        message: l('Your profile and gear were updated.', 'Profil et matériel mis à jour.', 'تم تحديث ملفك ومعداتك.'),
-      });
       navigation.goBack();
     } catch (err) {
       showAlert({
-        title: l('Save Failed', 'Échec', 'فشل الحفظ'),
+        title: l('Error', 'Erreur', 'خطأ'),
         message: err instanceof Error ? err.message : 'Error',
       });
     }
   };
 
   return (
-    <ScreenContainer scroll contentStyle={{ maxWidth: 560, alignSelf: 'center', width: '100%' }}>
+    <ScreenContainer scroll contentStyle={{ maxWidth: 520, alignSelf: 'center', width: '100%' }}>
       <StackHeader
-        title={l('Profile & Gear', 'Profil & matériel', 'الملف والمعدات')}
+        title={l('Profile', 'Profil', 'الملف')}
         onBack={() => navigation.goBack()}
       />
 
-      <AppCard style={{ gap: 14 }}>
+      <AppCard style={{ gap: 18 }}>
         <AppInput
-          label={l('Name', 'Prénom / Nom', 'الاسم')}
+          label={l('Name', 'Prénom', 'الاسم')}
           value={displayName}
           onChangeText={setDisplayName}
         />
@@ -130,8 +124,8 @@ export function EditProfileScreen() {
           value={rankingSex}
           onChange={setRankingSex}
           options={[
-            { label: l('Male Standards', 'Homme', 'ذكر'), value: 'Male' },
-            { label: l('Female Standards', 'Femme', 'أنثى'), value: 'Female' },
+            { label: l('Male', 'Homme', 'ذكر'), value: 'Male' },
+            { label: l('Female', 'Femme', 'أنثى'), value: 'Female' },
           ]}
         />
 
@@ -139,9 +133,8 @@ export function EditProfileScreen() {
           value={unitWeight}
           onChange={(next) => {
             if (next === unitWeight) return;
-            const raw = parseLocaleNumber(bwInput) ?? 75;
-            const converted = next === 'lbs' ? Math.round(kgToLbs(raw)) : Math.round(lbsToKg(raw));
-            setBwInput(String(converted));
+            const converted = next === 'lbs' ? Math.round(kgToLbs(bwDisplay)) : Math.round(lbsToKg(bwDisplay));
+            setBwDisplay(converted);
             setUnitWeight(next);
           }}
           options={[
@@ -150,80 +143,107 @@ export function EditProfileScreen() {
           ]}
         />
 
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <AppInput
-            label={l(`Bodyweight (${unitWeight})`, `Poids (${unitWeight})`, `الوزن (${unitWeight})`)}
-            keyboardType="decimal-pad"
-            value={bwInput}
-            onChangeText={setBwInput}
-            containerStyle={{ flex: 1 }}
-          />
-          <AppInput
-            label={l('Age', 'Âge', 'العمر')}
-            keyboardType="number-pad"
-            value={age}
-            onChangeText={setAge}
-            containerStyle={{ flex: 1 }}
-          />
-        </View>
+        <HapticRulerInput
+          label={l('Bodyweight', 'Poids', 'الوزن')}
+          value={bwDisplay}
+          min={unitWeight === 'lbs' ? 80 : 35}
+          max={unitWeight === 'lbs' ? 440 : 200}
+          step={1}
+          unit={unitWeight}
+          onChange={setBwDisplay}
+        />
 
-        <View style={{ gap: 6 }}>
-          <AppText size="xxsm" weight="bold" tone="sub">
-            {l('WEEKLY SESSIONS TARGET', 'OBJECTIF HEBDOMADAIRE', 'الهدف الأسبوعي')}
+        {/* Compact Age Stepper */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <AppText size="sm" weight="bold" tone="sub">
+            {l('Age', 'Âge', 'العمر')}
           </AppText>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            {[2, 3, 4, 5, 6].map((d) => {
-              const active = weeklyGoal === d;
-              return (
-                <Pressable
-                  key={d}
-                  onPress={() => setWeeklyGoal(d)}
-                  style={{
-                    flex: 1,
-                    paddingVertical: 9,
-                    borderRadius: RADII.input,
-                    alignItems: 'center',
-                    backgroundColor: active ? hexToRgba(c.constant, 0.2) : c.thirdBg,
-                  }}
-                >
-                  <AppText size="sm" weight="bold" tone={active ? 'constant' : 'default'}>
-                    {d}d
-                  </AppText>
-                </Pressable>
-              );
-            })}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Pressable
+              onPress={() => setAge((a) => Math.max(14, a - 1))}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: c.thirdBg,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <AppText size="lg" weight="bold">−</AppText>
+            </Pressable>
+            <AppText size="lg" weight="black" tabular style={{ minWidth: 34, textAlign: 'center' }}>
+              {age}
+            </AppText>
+            <Pressable
+              onPress={() => setAge((a) => Math.min(99, a + 1))}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: c.thirdBg,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <AppText size="lg" weight="bold">+</AppText>
+            </Pressable>
           </View>
         </View>
 
-        <View style={{ gap: 6 }}>
-          <AppText size="xxsm" weight="bold" tone="sub">
-            {l('SAVED EQUIPMENT', 'MATÉRIEL ENREGISTRÉ', 'المعدات المحفوظة')}
-          </AppText>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {GEAR_CHOICES.map((g) => {
-              const active = equipment.includes(g.id);
-              return (
-                <Pressable
-                  key={g.id}
-                  onPress={() => toggleGear(g.id)}
-                  style={{
-                    paddingHorizontal: 11,
-                    paddingVertical: 7,
-                    borderRadius: RADII.pill,
-                    backgroundColor: active ? hexToRgba(c.check, 0.18) : c.thirdBg,
-                  }}
-                >
-                  <AppText size="xsm" weight="bold" tone={active ? 'check' : 'sub'}>
-                    {l(...g.label)}
-                  </AppText>
-                </Pressable>
-              );
-            })}
-          </View>
+        {/* Weekly Days */}
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {[2, 3, 4, 5, 6].map((d) => {
+            const active = weeklyGoal === d;
+            return (
+              <Pressable
+                key={d}
+                onPress={() => setWeeklyGoal(d)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  backgroundColor: active ? hexToRgba(c.constant, 0.2) : c.thirdBg,
+                  borderWidth: 1,
+                  borderColor: active ? c.constant : 'transparent',
+                }}
+              >
+                <AppText size="sm" weight="bold" tone={active ? 'constant' : 'default'} tabular>
+                  {d}d
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* Equipment */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {GEAR_CHOICES.map((g) => {
+            const active = equipment.includes(g.id);
+            return (
+              <Pressable
+                key={g.id}
+                onPress={() => toggleGear(g.id)}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  borderRadius: RADII.pill,
+                  backgroundColor: active ? hexToRgba(c.check, 0.18) : c.thirdBg,
+                }}
+              >
+                <AppText size="xsm" weight="bold" tone={active ? 'check' : 'sub'}>
+                  {l(...g.label)}
+                </AppText>
+              </Pressable>
+            );
+          })}
         </View>
 
         <AppButton
-          title={l('Save Changes', 'Enregistrer', 'حفظ التغييرات')}
+          title={l('Save', 'Enregistrer', 'حفظ')}
+          size="lg"
+          pill
           loading={updateProfile.isPending || updateWorkspace.isPending}
           onPress={() => void handleSave()}
           fullWidth

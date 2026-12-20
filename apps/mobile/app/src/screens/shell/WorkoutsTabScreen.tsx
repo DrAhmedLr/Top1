@@ -69,17 +69,12 @@ export function WorkoutsTabScreen() {
         void historyQuery.refetch();
       }}
     >
-      {/* Header */}
+      {/* Minimal Header */}
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <AppText size="xxsm" weight="xbold" tone="constant" style={{ letterSpacing: 1 }}>
-            {l('TRAIN', 'ENTRAÎNER', 'تدرّب')}
-          </AppText>
-          <AppText size="xxl" weight="black">
-            {l('Workouts & History', 'Séances & historique', 'التمارين والسجل')}
-          </AppText>
-        </View>
-        <Pressable onPress={() => navigation.navigate('ProfileSettings')} hitSlop={6}>
+        <AppText size="xxl" weight="black" style={{ letterSpacing: -0.6 }}>
+          {l('Train', 'Entraîner', 'تدرّب')}
+        </AppText>
+        <Pressable onPress={() => navigation.navigate('ProfileSettings')} hitSlop={8}>
           <AvatarView config={user?.avatarConfig} name={user?.displayName} size={38} />
         </Pressable>
       </View>

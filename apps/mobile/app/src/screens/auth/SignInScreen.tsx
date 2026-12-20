@@ -54,20 +54,7 @@ export function SignInScreen({ navigation }: Props) {
   return (
     <View style={{ flex: 1 }}>
       <StackHeader title={l('Sign In', 'Connexion', 'تسجيل الدخول')} onBack={() => navigation.goBack()} />
-      <ScreenContainer scroll safeTop={false} contentStyle={{ paddingTop: 28, maxWidth: 480, alignSelf: 'center', width: '100%' }}>
-        <View style={{ gap: 6 }}>
-          <AppText size="lg" weight="black">
-            {l('Welcome back', 'Bon retour', 'مرحباً بعودتك')}
-          </AppText>
-          <AppText size="sm" tone="sub">
-            {l(
-              'Sign in to continue your challenge progression and workout logs.',
-              'Connecte-toi pour retrouver tes séances et ta progression.',
-              'سجل دخولك لمتابعة تمارينك وتقدمك.'
-            )}
-          </AppText>
-        </View>
-
+      <ScreenContainer scroll safeTop={false} contentStyle={{ paddingTop: 28, maxWidth: 440, alignSelf: 'center', width: '100%' }}>
         <AppCard variant="second_outlined" style={{ gap: 14 }}>
           <AppInput
             label={l('Email or Username', 'Courriel ou nom d’utilisateur', 'البريد أو اسم المستخدم')}

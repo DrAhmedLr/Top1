@@ -12,16 +12,15 @@ import type { AuthStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
 
-function getInitialWebParams(): { isResetPath: boolean; token?: string; duel?: string } {
+function getInitialWebParams(): { isResetPath: boolean; token?: string } {
   if (Platform.OS !== 'web' || typeof window === 'undefined') {
     return { isResetPath: false };
   }
   const params = new URLSearchParams(window.location.search);
-  const duel = params.get('duel') ?? undefined;
   if (window.location.pathname === '/new-password') {
     return { isResetPath: true, token: params.get('token') ?? undefined };
   }
-  return { isResetPath: false, duel };
+  return { isResetPath: false };
 }
 
 export function AuthNavigator() {
@@ -30,13 +29,7 @@ export function AuthNavigator() {
 
   return (
     <Stack.Navigator
-      initialRouteName={
-        webInit.isResetPath
-          ? 'NewPassword'
-          : webInit.duel
-            ? 'OnboardingRankDemo'
-            : 'Landing'
-      }
+      initialRouteName={webInit.isResetPath ? 'NewPassword' : 'Landing'}
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: theme.colors.background },
@@ -51,11 +44,7 @@ export function AuthNavigator() {
         component={NewPasswordScreen}
         initialParams={webInit.token ? { token: webInit.token } : undefined}
       />
-      <Stack.Screen
-        name="OnboardingRankDemo"
-        component={OnboardingRankDemoScreen}
-        initialParams={webInit.duel ? { duel: webInit.duel } : undefined}
-      />
+      <Stack.Screen name="OnboardingRankDemo" component={OnboardingRankDemoScreen} />
       <Stack.Screen name="OnboardingCredentials" component={OnboardingCredentialsScreen} />
     </Stack.Navigator>
   );

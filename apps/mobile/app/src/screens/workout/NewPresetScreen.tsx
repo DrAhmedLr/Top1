@@ -98,36 +98,73 @@ export function NewPresetScreen() {
               </Pressable>
             </View>
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <AppButton
-                title={`${l('Sets', 'Séries', 'مجموعات')}: ${item.setsCount}`}
-                size="sm"
-                variant="secondary"
-                onPress={() =>
-                  setPicked((prev) =>
-                    prev.map((p) =>
-                      p.exerciseId === item.exerciseId
-                        ? { ...p, setsCount: p.setsCount >= 6 ? 1 : p.setsCount + 1 }
-                        : p
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.thirdBg, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }}>
+                <Pressable
+                  hitSlop={8}
+                  onPress={() =>
+                    setPicked((prev) =>
+                      prev.map((p) =>
+                        p.exerciseId === item.exerciseId
+                          ? { ...p, setsCount: Math.max(1, p.setsCount - 1) }
+                          : p
+                      )
                     )
-                  )
-                }
-                style={{ flex: 1 }}
-              />
-              <AppButton
-                title={`${l('Reps', 'Rép.', 'تكرار')}: ${item.reps}`}
-                size="sm"
-                variant="secondary"
-                onPress={() =>
-                  setPicked((prev) =>
-                    prev.map((p) =>
-                      p.exerciseId === item.exerciseId
-                        ? { ...p, reps: p.reps >= 15 ? 5 : p.reps + 2 }
-                        : p
+                  }
+                >
+                  <AppText size="md" weight="bold">−</AppText>
+                </Pressable>
+                <AppText size="xsm" weight="bold" tabular>
+                  {item.setsCount} {l('sets', 'sér.', 'مج')}
+                </AppText>
+                <Pressable
+                  hitSlop={8}
+                  onPress={() =>
+                    setPicked((prev) =>
+                      prev.map((p) =>
+                        p.exerciseId === item.exerciseId
+                          ? { ...p, setsCount: Math.min(10, p.setsCount + 1) }
+                          : p
+                      )
                     )
-                  )
-                }
-                style={{ flex: 1 }}
-              />
+                  }
+                >
+                  <AppText size="md" weight="bold">+</AppText>
+                </Pressable>
+              </View>
+
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.thirdBg, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }}>
+                <Pressable
+                  hitSlop={8}
+                  onPress={() =>
+                    setPicked((prev) =>
+                      prev.map((p) =>
+                        p.exerciseId === item.exerciseId
+                          ? { ...p, reps: Math.max(1, p.reps - 1) }
+                          : p
+                      )
+                    )
+                  }
+                >
+                  <AppText size="md" weight="bold">−</AppText>
+                </Pressable>
+                <AppText size="xsm" weight="bold" tabular>
+                  {item.reps} {l('reps', 'rép.', 'تكرار')}
+                </AppText>
+                <Pressable
+                  hitSlop={8}
+                  onPress={() =>
+                    setPicked((prev) =>
+                      prev.map((p) =>
+                        p.exerciseId === item.exerciseId
+                          ? { ...p, reps: Math.min(50, p.reps + 1) }
+                          : p
+                      )
+                    )
+                  }
+                >
+                  <AppText size="md" weight="bold">+</AppText>
+                </Pressable>
+              </View>
             </View>
           </AppCard>
         ))}

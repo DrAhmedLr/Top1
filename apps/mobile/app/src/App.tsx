@@ -170,7 +170,6 @@ function InnerApp() {
         void utils.post.getPreviousSets.invalidate();
         void utils.top1.getOverview.invalidate();
         void utils.physiology.getBodyReport.invalidate();
-        void utils.duel.listMine.invalidate();
         void utils.gamification.getWeeklyReport.invalidate();
         void utils.user.me.invalidate();
       })

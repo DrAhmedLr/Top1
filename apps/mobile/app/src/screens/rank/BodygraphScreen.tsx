@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { Ionicons } from '@expo/vector-icons';
 import {
   TOP1_RECOVERY_COLORS,
   type RankedMuscleGroup,
@@ -11,22 +14,24 @@ import { MuscleBodygraphSvg, type BodygraphMode } from '../../components/rank/Mu
 import {
   AppCard,
   AppText,
-  RankBadge,
+  PercentageBadge,
   ScreenContainer,
   SegmentedControl,
   StackHeader,
 } from '../../components/ui';
 import { useLocale } from '../../i18n/LocaleProvider';
+import type { MainStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../stores/authStore';
-import { RANK_SOLID_ACCENT } from '../../theme/rankGradients';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
+import { selectionHaptic } from '../../utils/haptics';
 import { recoveryBandLabel } from '../../utils/tierPresentation';
 
 export function BodygraphScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
   const { l } = useLocale();
+  const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const user = useAuthStore((s) => s.user);
   const isFemale = user?.rankingSex === 'Female';
 
@@ -45,46 +50,59 @@ export function BodygraphScreen() {
   const activeAccent =
     mode === 'recovery' && activeEntry?.recoveryBand
       ? TOP1_RECOVERY_COLORS[activeEntry.recoveryBand][1]
-      : RANK_SOLID_ACCENT[activeTier] ?? c.constant;
+      : c.constant;
 
   return (
     <ScreenContainer scroll>
-      <StackHeader
-        title={l('Muscle Map', 'Carte musculaire', 'خريطة العضلات')}
-        subtitle={l(
-          'Strength tiers and live local recovery',
-          'Niveaux de force et récupération locale',
-          'مستويات القوة والتعافي العضلي'
-        )}
-      />
+      <StackHeader title={l('Muscles', 'Muscles', 'العضلات')} />
 
       <SegmentedControl
         value={mode}
         onChange={(v) => setMode(v === 'recovery' ? 'recovery' : 'capability')}
         options={[
-          { label: l('Strength Level', 'Niveau', 'المستوى'), value: 'capability' },
-          { label: l('Recovery', 'Récupération', 'التعافي'), value: 'recovery' },
+          { label: l('Level', 'Niveau', 'المستوى'), value: 'capability' },
+          { label: l('Recovery', 'Récup.', 'التعافي'), value: 'recovery' },
         ]}
       />
 
-      <SegmentedControl
-        value={side}
-        onChange={setSide}
-        options={[
-          { label: l('Front', 'Face avant', 'الأمام'), value: 'front' },
-          { label: l('Back', 'Face arrière', 'الخلف'), value: 'back' },
-        ]}
-      />
+      <AppCard style={{ alignItems: 'center', paddingVertical: 18, gap: 12, position: 'relative' }}>
+        {/* Floating Front / Back Flip Pill */}
+        <Pressable
+          onPress={() => {
+            selectionHaptic();
+            setSide((s) => (s === 'front' ? 'back' : 'front'));
+          }}
+          style={{
+            position: 'absolute',
+            top: 14,
+            right: 14,
+            zIndex: 4,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 5,
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+            borderRadius: RADII.pill,
+            backgroundColor: c.thirdBg,
+          }}
+        >
+          <Ionicons name="sync-outline" size={14} color={c.constant} />
+          <AppText size="xxsm" weight="bold" tone="constant">
+            {side === 'front' ? l('Front', 'Avant', 'أمام') : l('Back', 'Arrière', 'خلف')}
+          </AppText>
+        </Pressable>
 
-      <AppCard style={{ alignItems: 'center', paddingVertical: 16, gap: 10 }}>
         <MuscleBodygraphSvg
           muscles={muscles}
           side={side}
           mode={mode}
           isFemale={isFemale}
           selectedMuscle={selectedMuscle}
-          onSelectMuscle={(m) => setSelectedMuscle((prev) => (prev === m ? null : m))}
-          height={320}
+          onSelectMuscle={(m) => {
+            selectionHaptic();
+            setSelectedMuscle((prev) => (prev === m ? null : m));
+          }}
+          height={330}
         />
 
         {mode === 'recovery' ? (
@@ -93,9 +111,9 @@ export function BodygraphScreen() {
               <View key={band} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <View
                   style={{
-                    width: 9,
-                    height: 9,
-                    borderRadius: 99,
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
                     backgroundColor: TOP1_RECOVERY_COLORS[band][1],
                   }}
                 />
@@ -105,11 +123,7 @@ export function BodygraphScreen() {
               </View>
             ))}
           </View>
-        ) : (
-          <AppText size="xsm" tone="sub">
-            {l('Tap any muscle to inspect it', 'Touche un muscle pour le voir', 'اضغط على أي عضلة للتفاصيل')}
-          </AppText>
-        )}
+        ) : null}
       </AppCard>
 
       {activeEntry ? (
@@ -119,30 +133,31 @@ export function BodygraphScreen() {
               <AppText size="lg" weight="black">
                 {activeEntry.muscle}
               </AppText>
-              <AppText size="sm" weight="bold" style={{ color: activeAccent }}>
+              <AppText size="sm" weight="bold" style={{ color: activeAccent }} tabular>
                 {mode === 'recovery'
                   ? `${recoveryBandLabel(activeEntry.recoveryBand, l)} · ${Math.round(activeEntry.recoveryPercent ?? 100)}%`
                   : activeEntry.label}
               </AppText>
             </View>
-            <RankBadge tier={activeTier} division={activeEntry.division} size={42} />
+            <PercentageBadge tier={activeTier} size={46} compact />
           </View>
 
           {activeEntry.topExerciseName ? (
             <Pressable
-              onPress={() => {}}
+              onPress={() => navigation.navigate('ExerciseLibrary', { mode: 'browse' })}
               style={{
-                padding: 10,
+                padding: 12,
                 borderRadius: RADII.input,
-                backgroundColor: hexToRgba(c.thirdBg, 0.7),
+                backgroundColor: hexToRgba(c.thirdBg, 0.8),
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
               }}
             >
-              <AppText size="xsm" tone="sub">
-                {l('Top movement', 'Meilleur mouvement', 'أفضل تمرين')}:{' '}
-                <AppText size="xsm" weight="bold">
-                  {activeEntry.topExerciseName}
-                </AppText>
+              <AppText size="sm" weight="bold">
+                {activeEntry.topExerciseName}
               </AppText>
+              <Ionicons name="chevron-forward" size={16} color={c.subText} />
             </Pressable>
           ) : null}
         </AppCard>

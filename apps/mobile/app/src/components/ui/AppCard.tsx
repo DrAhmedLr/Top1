@@ -108,17 +108,17 @@ export function AppCard({
     ? Platform.select<ViewStyle>({
         web: {
           boxShadow: resolvedGlow
-            ? `0px 8px 24px ${hexToRgba(resolvedGlow, 0.22)}, 0px 2px 8px rgba(0,0,0,0.28)`
+            ? `0px 10px 30px ${hexToRgba(resolvedGlow, 0.16)}, 0px 2px 8px rgba(0,0,0,0.22)`
             : theme.dark
-              ? '0px 6px 18px rgba(0, 0, 0, 0.28)'
-              : '0px 4px 14px rgba(20, 16, 40, 0.06)',
+              ? '0px 4px 16px rgba(0, 0, 0, 0.34)'
+              : '0px 2px 12px rgba(0, 0, 0, 0.05)',
         } as ViewStyle,
         default: {
           shadowColor: resolvedGlow ?? '#000000',
-          shadowOffset: { width: 0, height: 6 },
-          shadowOpacity: resolvedGlow ? 0.26 : theme.dark ? 0.3 : 0.08,
+          shadowOffset: { width: 0, height: 4 },
+          shadowOpacity: resolvedGlow ? 0.2 : theme.dark ? 0.28 : 0.05,
           shadowRadius: 12,
-          elevation: 5,
+          elevation: 3,
         },
       }) ?? {}
     : {};
@@ -126,14 +126,14 @@ export function AppCard({
   const containerStyle: StyleProp<ViewStyle> = [
     {
       ...(hasExplicitSizing ? {} : { width: '100%' }),
-      borderRadius: RADII.card,
+      borderRadius: RADII.card + 2,
       overflow: 'hidden',
-      borderWidth: selected ? 1.8 : bordered ? 1 : 0,
+      borderWidth: selected ? 1.5 : bordered ? 1 : 0,
       borderColor: resolvedGlow
-        ? hexToRgba(resolvedGlow, selected ? 0.85 : 0.5)
+        ? hexToRgba(resolvedGlow, selected ? 0.72 : 0.32)
         : theme.dark
           ? hexToRgba('#FFFFFF', 0.08)
-          : c.thirdBg,
+          : hexToRgba('#000000', 0.06),
     },
     shadowStyle,
     outerLayoutStyle,

@@ -38,9 +38,9 @@ export async function GET(request: Request) {
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
     <title>${title}</title>
     <meta name="description" content="${description}" />
-    <meta name="theme-color" content="#0F0A18" />
+    <meta name="theme-color" content="#000000" />
     <link rel="canonical" href="${activeSiteUrl}/" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230F0A18'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' font-family='system-ui,sans-serif' font-weight='900' font-size='26' fill='%2359B9F9'%3ET1%3C/text%3E%3C/svg%3E" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23000000'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' font-family='system-ui,sans-serif' font-weight='900' font-size='26' fill='%230A84FF'%3ET1%3C/text%3E%3C/svg%3E" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="TOP1%" />
     <meta property="og:title" content="${title}" />
@@ -58,36 +58,34 @@ export async function GET(request: Request) {
         min-height: -webkit-fill-available;
         margin: 0;
         padding: 0;
-        background-color: #0F0A18;
-        color: #FAFAFA;
+        background-color: #000000;
+        color: #FFFFFF;
         overscroll-behavior: none;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
         touch-action: manipulation;
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
       }
       body { overflow: hidden; }
       #root { display: flex; height: 100%; height: 100dvh; flex: 1; }
+      @keyframes top1Breathe {
+        0%, 100% { opacity: 0.72; transform: scale(0.98); }
+        50% { opacity: 1; transform: scale(1.02); }
+      }
       .top1-boot {
         display: flex;
         flex: 1;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 12px;
-        background: radial-gradient(circle at 50% 35%, rgba(89, 185, 249, 0.14), #0F0A18 65%);
+        background: radial-gradient(circle at 50% 42%, rgba(10, 132, 255, 0.14), #000000 58%);
       }
       .top1-boot-badge {
-        font-size: 28px;
+        font-size: 32px;
         font-weight: 900;
-        letter-spacing: 2px;
-        color: #59B9F9;
-      }
-      .top1-boot-sub {
-        font-size: 12px;
-        letter-spacing: 1.5px;
-        text-transform: uppercase;
-        color: rgba(250, 250, 250, 0.55);
+        letter-spacing: -0.5px;
+        color: #FFFFFF;
+        animation: top1Breathe 1.8s ease-in-out infinite;
       }
     </style>
     <link rel="preload" href="${css}" as="style" />
@@ -103,8 +101,7 @@ export async function GET(request: Request) {
     </noscript>
     <div id="root">
       <div class="top1-boot" aria-busy="true">
-        <div class="top1-boot-badge">TOP1%</div>
-        <div class="top1-boot-sub">Loading Performance OS</div>
+        <div class="top1-boot-badge">TOP1</div>
       </div>
     </div>
     <script src="${js}" nonce="${nonce}" defer></script>
