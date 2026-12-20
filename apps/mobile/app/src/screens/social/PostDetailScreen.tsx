@@ -39,7 +39,6 @@ export function PostDetailScreen() {
       void utils.top1.getOverview.invalidate();
       void utils.physiology.getBodyReport.invalidate();
       void utils.gamification.getWeeklyReport.invalidate();
-      void utils.duel.listMine.invalidate();
       void utils.user.me.invalidate();
       navigation.goBack();
     },

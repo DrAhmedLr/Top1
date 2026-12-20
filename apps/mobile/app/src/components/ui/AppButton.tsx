@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -37,14 +37,15 @@ export interface AppButtonProps {
   disabled?: boolean;
   loading?: boolean;
   fullWidth?: boolean;
+  pill?: boolean;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * 3D Tactile Beveled Button modeled on mod_05553_GBButton.js
- * Features a darker bottom undertone bevel that physically compresses on press + spring bounce.
+ * Clean Apple-style tactile button with spring scale physics (0.97 on press),
+ * subtle top hairline sheen, and calibrated haptic detent.
  */
 export function AppButton({
   title,
@@ -55,6 +56,7 @@ export function AppButton({
   disabled = false,
   loading = false,
   fullWidth = false,
+  pill = false,
   leftIcon,
   rightIcon,
   style,
@@ -63,34 +65,30 @@ export function AppButton({
   const c = theme.colors;
   const resolvedLabel = title ?? label ?? '';
 
-  const [pressed, setPressed] = useState(false);
-  const translateY = useRef(new Animated.Value(0)).current;
+  const scale = useRef(new Animated.Value(1)).current;
+  const opacity = useRef(new Animated.Value(1)).current;
 
-  const height = size === 'sm' ? 40 : size === 'lg' ? 52 : 46;
+  const height = size === 'sm' ? 38 : size === 'lg' ? 52 : 46;
   const paddingHorizontal = size === 'sm' ? 14 : size === 'lg' ? 22 : 18;
-  const isBeveled = variant !== 'ghost';
-  const bevelDepth = !isBeveled ? 0 : size === 'sm' ? 2 : size === 'lg' ? 4 : 3;
+  const radius = pill ? RADII.pill : size === 'sm' ? 12 : 14;
 
   const gradientMap: Record<ButtonVariant, [string, string]> = {
     primary: [c.constantOvertone, c.constant],
-    secondary: [c.thirdBg, c.secondBg],
+    secondary: theme.dark ? [c.thirdBg, c.thirdBg] : ['#ECEEF2', '#E5E7EC'],
     outline: ['transparent', 'transparent'],
     ghost: ['transparent', 'transparent'],
-    destructive: ['#FF5A52', c.notificationBadge],
-    danger: ['#FF5A52', c.danger],
-    check: ['#89E881', c.check],
-    gold: ['#FFE066', '#E6AE08'],
+    destructive: ['#FF5B52', c.notificationBadge],
+    danger: ['#FF5B52', c.danger],
+    check: ['#42E06B', c.check],
+    gold: ['#FFE066', '#E5A900'],
   };
 
-  const undertoneMap: Record<ButtonVariant, string> = {
-    primary: c.constantUndertone,
-    secondary: theme.dark ? '#110D1B' : '#C8C8DF',
-    outline: c.thirdBg,
-    ghost: 'transparent',
-    destructive: '#B2221B',
-    danger: '#B2221B',
-    check: c.checkUndertone,
-    gold: '#A27D0A',
+  const solidBgMap: Partial<Record<ButtonVariant, string>> = {
+    primary: c.constant,
+    secondary: c.thirdBg,
+    check: c.check,
+    danger: c.danger,
+    destructive: c.notificationBadge,
   };
 
   const textToneMap: Record<ButtonVariant, TextTone> = {
@@ -106,37 +104,85 @@ export function AppButton({
 
   const onPressIn = () => {
     if (disabled || loading) return;
-    setPressed(true);
     impactLight();
-    Animated.timing(translateY, {
-      toValue: isBeveled ? bevelDepth - 1 : 0,
-      duration: 60,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    }).start();
+    Animated.parallel([
+      Animated.spring(scale, {
+        toValue: 0.968,
+        friction: 7,
+        tension: 340,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+      Animated.timing(opacity, {
+        toValue: variant === 'ghost' ? 0.55 : 0.9,
+        duration: 80,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+    ]).start();
   };
 
   const onPressOut = () => {
-    setPressed(false);
-    Animated.spring(translateY, {
-      toValue: 0,
-      friction: 5,
-      tension: 260,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    }).start();
+    Animated.parallel([
+      Animated.spring(scale, {
+        toValue: 1,
+        friction: 6,
+        tension: 260,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 140,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+    ]).start();
   };
 
   const handlePress = () => {
     if (disabled || loading) return;
-    playSound('tick', 0.4);
+    playSound('tick', 0.32);
     onPress?.();
   };
+
+  const isFlatSolid = variant === 'primary' || variant === 'secondary';
+  const borderColor =
+    variant === 'outline'
+      ? theme.dark
+        ? hexToRgba('#FFFFFF', 0.16)
+        : hexToRgba('#000000', 0.12)
+      : variant === 'ghost'
+        ? 'transparent'
+        : variant === 'secondary'
+          ? theme.dark
+            ? hexToRgba('#FFFFFF', 0.06)
+            : hexToRgba('#000000', 0.04)
+          : hexToRgba('#FFFFFF', 0.16);
+
+  const innerContent = loading ? (
+    <ActivityIndicator
+      size="small"
+      color={variant === 'primary' || variant === 'danger' || variant === 'destructive' ? '#FFFFFF' : c.text}
+    />
+  ) : (
+    <>
+      {leftIcon ? <View>{leftIcon}</View> : null}
+      <AppText
+        size={size === 'sm' ? 'sm' : 'md'}
+        weight={variant === 'ghost' ? 'semibold' : 'bold'}
+        tone={textToneMap[variant]}
+        align="center"
+        style={{ letterSpacing: -0.1, flexShrink: 1 }}
+      >
+        {resolvedLabel}
+      </AppText>
+      {rightIcon ? <View>{rightIcon}</View> : null}
+    </>
+  );
 
   return (
     <View
       style={[
         {
           width: fullWidth ? '100%' : undefined,
-          opacity: disabled ? 0.45 : 1,
+          opacity: disabled ? 0.4 : 1,
         },
         style,
       ]}
@@ -153,74 +199,50 @@ export function AppButton({
             : undefined,
         ]}
       >
-        {/* Bottom 3D Bevel Lip */}
-        {isBeveled ? (
-          <View
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              top: bevelDepth,
-              bottom: 0,
-              borderRadius: RADII.card,
-              backgroundColor: undertoneMap[variant],
-            }}
-          />
-        ) : null}
-
-        {/* Interactive Top Face */}
         <Animated.View
           style={{
             minHeight: height,
-            borderRadius: RADII.card,
+            borderRadius: radius,
             overflow: 'hidden',
-            borderWidth: variant === 'outline' ? 1.5 : variant === 'ghost' ? 0 : 1,
-            borderColor:
-              variant === 'outline'
-                ? c.thirdBg
-                : variant === 'secondary'
-                  ? hexToRgba('#FFFFFF', theme.dark ? 0.09 : 0.6)
-                  : hexToRgba('#FFFFFF', 0.24),
-            transform: [{ translateY }],
-            marginBottom: isBeveled ? bevelDepth : 0,
+            borderWidth: variant === 'ghost' ? 0 : 1,
+            borderColor,
+            backgroundColor: isFlatSolid ? solidBgMap[variant] : undefined,
+            transform: [{ scale }],
+            opacity,
           }}
         >
-          <LinearGradient
-            colors={gradientMap[variant]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0, y: 1 }}
-            style={{
-              minHeight: height,
-              paddingHorizontal,
-              paddingVertical: 8,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              opacity: pressed && !isBeveled ? 0.72 : 1,
-            }}
-          >
-            {loading ? (
-              <ActivityIndicator
-                size="small"
-                color={variant === 'primary' || variant === 'gold' ? c.constantText : c.text}
-              />
-            ) : (
-              <>
-                {leftIcon ? <View>{leftIcon}</View> : null}
-                <AppText
-                  size={size === 'sm' ? 'sm' : 'md'}
-                  weight="xbold"
-                  tone={textToneMap[variant]}
-                  align="center"
-                  style={{ letterSpacing: 0.2, flexShrink: 1 }}
-                >
-                  {resolvedLabel}
-                </AppText>
-                {rightIcon ? <View>{rightIcon}</View> : null}
-              </>
-            )}
-          </LinearGradient>
+          {isFlatSolid ? (
+            <View
+              style={{
+                minHeight: height,
+                paddingHorizontal,
+                paddingVertical: 8,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 7,
+              }}
+            >
+              {innerContent}
+            </View>
+          ) : (
+            <LinearGradient
+              colors={gradientMap[variant]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0, y: 1 }}
+              style={{
+                minHeight: height,
+                paddingHorizontal,
+                paddingVertical: 8,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 7,
+              }}
+            >
+              {innerContent}
+            </LinearGradient>
+          )}
         </Animated.View>
       </Pressable>
     </View>

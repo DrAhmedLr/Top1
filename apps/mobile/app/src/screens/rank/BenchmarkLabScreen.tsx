@@ -2,16 +2,23 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { parseLocaleNumber, type RankTier } from '@apexlift/shared';
-import { allowedMethods } from '@top1/engine';
 import { trpc } from '../../api/trpc';
+import { RankUpCinematicModal } from '../../components/fx/RankUpCinematicModal';
+import {
+  AppleDatePickerField,
+  HapticRulerInput,
+  LiveRankPreviewHeader,
+  RepsCounterInput,
+  TimedPerformanceInput,
+  WeightRepsInput,
+} from '../../components/inputs';
 import {
   AppButton,
   AppCard,
   AppInput,
   AppModal,
   AppText,
-  RankBadge,
+  PercentageBadge,
   ScreenContainer,
   SegmentedControl,
   SkeletonCard,
@@ -25,32 +32,24 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
 import { localTodayIso } from '../../utils/funnelTelemetry';
 import {
-  formatNextMilestoneDelta,
-  formatTopPercent,
-  isPublishedCohortMetric,
+  formatCalendarDateLabel,
+  formatHumanBenchmarkValue,
+  formatHumanNextDelta,
+  inferSilentMethod,
+  isLiftMetric,
+  isRepsMetric,
+  isTimedMetric,
   PUBLISHED_COHORT_METRICS,
+  shortMetricName,
 } from '../../utils/tierPresentation';
 
 type AreaFilter = 'all' | 'push' | 'pull' | 'lower' | 'running';
-type MethodKey =
-  | 'manual'
-  | 'direct_cpet'
-  | 'cooper_estimate'
-  | 'wearable_estimate'
-  | 'dynamometer_single_hand'
-  | 'direct_1rm'
-  | 'epley_estimate'
-  | 'device';
 
-const METHOD_LABELS: Record<MethodKey, [string, string, string]> = {
-  manual: ['Manual Test', 'Test manuel', 'اختبار يدوي'],
-  direct_1rm: ['Direct 1RM', '1RM direct', '1RM مباشر'],
-  epley_estimate: ['Estimated (Epley)', 'Estimé (Epley)', 'تقديري'],
-  direct_cpet: ['Direct CPET', 'Test CPET direct', 'اختبار CPET'],
-  cooper_estimate: ['Cooper 12m', 'Cooper 12 min', 'كوبر 12 دقيقة'],
-  dynamometer_single_hand: ['Dynamometer', 'Dynamomètre', 'مقياس القبضة'],
-  wearable_estimate: ['Watch Estimate', 'Estimation montre', 'تقدير الساعة'],
-  device: ['Device', 'Appareil', 'جهاز'],
+const RULER_BOUNDS: Record<string, { min: number; max: number; step: number; fallback: number }> = {
+  broad_jump: { min: 0.5, max: 3.5, step: 0.05, fallback: 2.0 },
+  cmj: { min: 10, max: 90, step: 1, fallback: 38 },
+  grip_strength: { min: 10, max: 100, step: 0.5, fallback: 45 },
+  vo2_max: { min: 15, max: 90, step: 0.5, fallback: 44 },
 };
 
 export function BenchmarkLabScreen() {
@@ -60,7 +59,12 @@ export function BenchmarkLabScreen() {
   const { showAlert } = useAppAlert();
   const utils = trpc.useUtils();
   const user = useAuthStore((s) => s.user);
+  const updateUser = useAuthStore((s) => s.updateUser);
   const route = useRoute<RouteProp<MainStackParamList, 'BenchmarkLab'>>();
+
+  const unitWeight = user?.unitWeight ?? 'kg';
+  const bwKg = user?.bodyweightKg ?? 75;
+  const todayIso = localTodayIso();
 
   const [area, setArea] = useState<AreaFilter>(route.params?.initialArea ?? 'all');
   const [query, setQuery] = useState('');
@@ -68,9 +72,16 @@ export function BenchmarkLabScreen() {
     route.params?.metricId ?? null
   );
   const [entryMode, setEntryMode] = useState<'new' | 'correct'>('new');
-  const [valueInput, setValueInput] = useState('');
-  const [measuredDateInput, setMeasuredDateInput] = useState(localTodayIso());
-  const [method, setMethod] = useState<MethodKey>('manual');
+  const [numericVal, setNumericVal] = useState<number>(20);
+  const [loadKg, setLoadKg] = useState<number>(70);
+  const [repsInt, setRepsInt] = useState<number>(5);
+  const [measuredDate, setMeasuredDate] = useState(todayIso);
+  const [celebration, setCelebration] = useState<{
+    metricName: string;
+    valueLabel: string;
+    previousTopPercent: number | null;
+    newTopPercent: number | null;
+  } | null>(null);
 
   const metricsQuery = trpc.top1.listMetrics.useQuery({
     pillar: 'all',
@@ -85,27 +96,50 @@ export function BenchmarkLabScreen() {
     { enabled: Boolean(selectedMetricId) }
   );
 
-  const invalidateAll = () => {
+  const invalidateAll = (metricId?: string) => {
     void utils.top1.listMetrics.invalidate();
     void utils.top1.getOverview.invalidate();
     void utils.physiology.getBodyReport.invalidate();
-    void utils.duel.listMine.invalidate();
     void utils.user.me.invalidate();
     void utils.coach.listPrograms.invalidate();
     void utils.coach.getTodayDecision.invalidate();
-    if (selectedMetricId) {
-      void utils.top1.getMetricHistory.invalidate({ metricId: selectedMetricId });
+    if (metricId) {
+      void utils.top1.getMetricHistory.invalidate({ metricId });
     }
   };
 
+  const updateBwMutation = trpc.user.updateProfile.useMutation({
+    onSuccess: (updated) => {
+      updateUser({ bodyweightKg: updated.bodyweightKg });
+      invalidateAll();
+    },
+  });
+
   const logMutation = trpc.top1.logObservation.useMutation({
     onSuccess: (res) => {
-      invalidateAll();
+      const prevMetricPct = activeItem?.progress?.modelTopPercent ?? null;
+      const savedMetricId = res.metricId;
+      const savedLabel = formatHumanBenchmarkValue({
+        metricId: res.metricId,
+        value: res.value,
+        unit: res.unit,
+        unitWeight,
+        bodyWeightKg: bwKg,
+        derivation: isLiftMetric(res.metricId)
+          ? {
+              formula: res.metricId === 'pullup_1rm' ? 'pullup_ratio_v1' : 'epley_ratio_v1',
+              inputs: [loadKg, repsInt],
+              bodyWeightKg: bwKg,
+            }
+          : null,
+      });
+      invalidateAll(savedMetricId);
       setSelectedMetricId(null);
-      setValueInput('');
-      showAlert({
-        title: l('Result Saved', 'Résultat enregistré', 'تم حفظ النتيجة'),
-        message: `${res.metricName}: ${res.value} ${res.unit}`,
+      setCelebration({
+        metricName: shortMetricName(res.metricId, res.metricName, l),
+        valueLabel: savedLabel,
+        previousTopPercent: prevMetricPct,
+        newTopPercent: res.metricProgress?.modelTopPercent ?? prevMetricPct,
       });
     },
     onError: (err) => {
@@ -118,12 +152,11 @@ export function BenchmarkLabScreen() {
 
   const clearMutation = trpc.top1.clearObservation.useMutation({
     onSuccess: () => {
-      invalidateAll();
+      invalidateAll(selectedMetricId ?? undefined);
       setSelectedMetricId(null);
     },
   });
 
-  // Focused offer: 13 competitive challenges + 3 published adult cohort benchmarks (zero blood lab / experimental noise)
   const items = useMemo(() => {
     const raw = metricsQuery.data?.items ?? [];
     return raw.filter((m) => m.isCompetitive || PUBLISHED_COHORT_METRICS.has(m.id));
@@ -134,25 +167,85 @@ export function BenchmarkLabScreen() {
     [items, selectedMetricId]
   );
 
-  const permittedMethods = useMemo(() => {
-    if (!activeItem) return [] as MethodKey[];
-    return (allowedMethods(activeItem.id) as MethodKey[]).filter((m) => m in METHOD_LABELS);
-  }, [activeItem]);
+  const engineProfile = useMemo(
+    () => ({
+      age: (user?.age ?? 24) >= 18 ? (user?.age ?? 24) : 24,
+      sex: (user?.rankingSex === 'Female' ? 'female' : 'male') as 'male' | 'female',
+      weight: bwKg,
+    }),
+    [user?.age, user?.rankingSex, bwKg]
+  );
 
   const openMetric = (item: (typeof items)[number]) => {
     setSelectedMetricId(item.id);
     setEntryMode('new');
-    setValueInput(item.currentValue !== null ? String(item.currentValue) : '');
-    setMeasuredDateInput(localTodayIso());
-    const allowed = (allowedMethods(item.id) as MethodKey[]).filter((m) => m in METHOD_LABELS);
-    const preferred =
-      (item.method as MethodKey) ||
-      (item.id === 'vo2_max'
-        ? 'direct_cpet'
-        : ['bench_1rm', 'squat_1rm', 'deadlift_1rm', 'pullup_1rm'].includes(item.id)
-          ? 'direct_1rm'
-          : 'manual');
-    setMethod(allowed.length > 0 && !allowed.includes(preferred) ? allowed[0] : preferred);
+    setMeasuredDate(todayIso);
+
+    if (isLiftMetric(item.id)) {
+      const deriv = item.derivation;
+      if (deriv && Array.isArray(deriv.inputs) && deriv.inputs.length >= 2) {
+        setLoadKg(Math.round(deriv.inputs[0] / 2.5) * 2.5);
+        setRepsInt(Math.max(1, Math.min(10, Math.round(deriv.inputs[1]))));
+      } else if (item.currentValue !== null) {
+        const approxKg = item.currentValue * (item.bodyWeightKg || bwKg);
+        setLoadKg(Math.max(item.id === 'pullup_1rm' ? 0 : 20, Math.round(approxKg / 2.5) * 2.5));
+        setRepsInt(1);
+      } else {
+        setLoadKg(item.id === 'pullup_1rm' ? 10 : item.id === 'deadlift_1rm' ? 100 : item.id === 'squat_1rm' ? 80 : 60);
+        setRepsInt(5);
+      }
+    } else if (item.currentValue !== null) {
+      setNumericVal(item.currentValue);
+    } else if (item.id === 'run_5k') {
+      setNumericVal(25);
+    } else if (item.id === 'sprint_400m') {
+      setNumericVal(70);
+    } else if (item.id === 'dead_hang') {
+      setNumericVal(45);
+    } else if (item.id === 'pushups') {
+      setNumericVal(20);
+    } else if (item.id === 'pullups') {
+      setNumericVal(8);
+    } else if (item.id === 'dips') {
+      setNumericVal(12);
+    } else {
+      setNumericVal(RULER_BOUNDS[item.id]?.fallback ?? 40);
+    }
+  };
+
+  const liveEngineValue = useMemo(() => {
+    if (!activeItem) return undefined;
+    if (isLiftMetric(activeItem.id)) {
+      if (activeItem.id === 'pullup_1rm') {
+        const e1rm = repsInt === 1 ? bwKg + loadKg : (bwKg + loadKg) * (1 + repsInt / 30);
+        return Number(((e1rm - bwKg) / bwKg).toFixed(3));
+      }
+      if (loadKg <= 0) return undefined;
+      const e1rm = repsInt === 1 ? loadKg : loadKg * (1 + repsInt / 30);
+      return Number((e1rm / bwKg).toFixed(3));
+    }
+    return numericVal >= 0 ? numericVal : undefined;
+  }, [activeItem, loadKg, repsInt, bwKg, numericVal]);
+
+  const handleSave = () => {
+    if (!activeItem || liveEngineValue === undefined) return;
+    const isLift = isLiftMetric(activeItem.id);
+    const silentMethod = inferSilentMethod(activeItem.id, isLift ? repsInt : undefined);
+    logMutation.mutate({
+      metricId: activeItem.id,
+      value: liveEngineValue,
+      localDate: measuredDate || todayIso,
+      mode: entryMode === 'correct' ? 'correct' : 'retest',
+      method: silentMethod,
+      bodyWeightKg: bwKg,
+      derivation: isLift
+        ? {
+            formula: activeItem.id === 'pullup_1rm' ? 'pullup_ratio_v1' : 'epley_ratio_v1',
+            inputs: [loadKg, repsInt],
+            bodyWeightKg: bwKg,
+          }
+        : undefined,
+    });
   };
 
   const historyRows = historyQuery.data?.history ?? [];
@@ -163,17 +256,11 @@ export function BenchmarkLabScreen() {
       refreshing={metricsQuery.isRefetching}
       onRefresh={() => void metricsQuery.refetch()}
     >
-      <StackHeader
-        title={l('Benchmarks & Retests', 'Repères & re-tests', 'المعايير وإعادة الاختبار')}
-        subtitle={l(
-          '13 challenges + 3 published cohort references',
-          '13 défis + 3 références scientifiques publiées',
-          '13 تحدياً + 3 مراجع علمية منشورة'
-        )}
-      />
+      <StackHeader title={l('Benchmarks', 'Tests', 'الاختبارات')} />
 
       <AppInput
-        placeholder={l('Search push-ups, bench, 5K, grip...', 'Rechercher pompes, couché, 5 km...', 'ابحث عن تمرين...')}
+        placeholder={l('Search...', 'Rechercher...', 'بحث...')}
+        leftIconName="search-outline"
         value={query}
         onChangeText={setQuery}
       />
@@ -195,11 +282,15 @@ export function BenchmarkLabScreen() {
               onPress={() => setArea(opt.id)}
               style={{
                 paddingHorizontal: 14,
-                paddingVertical: 8,
+                paddingVertical: 7,
                 borderRadius: RADII.pill,
                 backgroundColor: active ? c.constant : c.secondBg,
                 borderWidth: 1,
-                borderColor: active ? c.constant : c.thirdBg,
+                borderColor: active
+                  ? c.constant
+                  : theme.dark
+                    ? hexToRgba('#FFFFFF', 0.08)
+                    : hexToRgba('#000000', 0.06),
               }}
             >
               <AppText size="xsm" weight="bold" tone={active ? 'constantT' : 'sub'}>
@@ -215,54 +306,50 @@ export function BenchmarkLabScreen() {
       ) : (
         <View style={{ gap: 10 }}>
           {items.map((item) => {
-            const published = isPublishedCohortMetric(item.id, user?.age);
             const deltaText = item.progress
-              ? formatNextMilestoneDelta(
-                  item.progress,
-                  item.unit,
-                  item.polarity === -1 ? 'minutes' : 'value',
-                  l
-                )
+              ? formatHumanNextDelta({
+                  metricId: item.id,
+                  progress: item.progress,
+                  unit: item.unit,
+                  unitWeight,
+                  bodyWeightKg: item.bodyWeightKg || bwKg,
+                  currentLoadKg:
+                    item.derivation?.inputs?.[0] !== undefined ? item.derivation.inputs[0] : undefined,
+                  currentReps:
+                    item.derivation?.inputs?.[1] !== undefined ? item.derivation.inputs[1] : undefined,
+                  l,
+                })
               : null;
 
             return (
               <AppCard
                 key={item.id}
                 onPress={() => openMetric(item)}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}
               >
-                <RankBadge
-                  tier={(item.badge.badgeTier ?? 'Unranked') as RankTier}
-                  division={item.badge.division}
+                <PercentageBadge
+                  topPercent={item.progress?.modelTopPercent ?? null}
                   size={44}
+                  compact
                 />
                 <View style={{ flex: 1, gap: 2 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <AppText size="md" weight="bold">
-                      {item.name}
-                    </AppText>
-                    {published ? (
-                      <View
-                        style={{
-                          paddingHorizontal: 7,
-                          paddingVertical: 2,
-                          borderRadius: RADII.pill,
-                          backgroundColor: hexToRgba(c.check, 0.16),
-                        }}
-                      >
-                        <AppText size="xxsm" weight="bold" tone="check">
-                          {l('Published Reference', 'Référence publiée', 'مرجع علمي')}
-                        </AppText>
-                      </View>
-                    ) : null}
-                  </View>
-                  <AppText size="xsm" tone="sub">
+                  <AppText size="md" weight="bold">
+                    {shortMetricName(item.id, item.name, l)}
+                  </AppText>
+                  <AppText size="xsm" tone="sub" tabular>
                     {item.currentValue !== null
-                      ? `${item.currentValue} ${item.unit} · ${formatTopPercent(item.progress?.modelTopPercent)}`
-                      : l('Not tested yet — tap to log', 'Pas encore testé — toucher', 'غير مُختبر — اضغط للتسجيل')}
+                      ? formatHumanBenchmarkValue({
+                          metricId: item.id,
+                          value: item.currentValue,
+                          unit: item.unit,
+                          unitWeight,
+                          bodyWeightKg: item.bodyWeightKg || bwKg,
+                          derivation: item.derivation,
+                        })
+                      : '—'}
                   </AppText>
                   {deltaText ? (
-                    <AppText size="xxsm" weight="bold" tone="constant">
+                    <AppText size="xxsm" weight="bold" tone="constant" tabular>
                       {deltaText}
                     </AppText>
                   ) : null}
@@ -274,102 +361,101 @@ export function BenchmarkLabScreen() {
         </View>
       )}
 
-      {/* Focused Single-Input Retest / Correction Modal */}
+      {/* Dopaminergic Benchmark Input Modal (Zero METHOD, Zero xBW, Apple Date) */}
       <AppModal
         visible={Boolean(activeItem)}
         onClose={() => setSelectedMetricId(null)}
-        title={activeItem?.name ?? ''}
-        subtitle={activeItem?.protocol ?? undefined}
+        title={activeItem ? shortMetricName(activeItem.id, activeItem.name, l) : ''}
       >
         {activeItem ? (
-          <View style={{ gap: 12 }}>
+          <View style={{ gap: 14 }}>
+            <LiveRankPreviewHeader
+              metricId={activeItem.id}
+              value={liveEngineValue}
+              profile={engineProfile}
+              unit={activeItem.unit}
+              unitWeight={unitWeight}
+              currentLoadKg={isLiftMetric(activeItem.id) ? loadKg : undefined}
+              currentReps={isLiftMetric(activeItem.id) ? repsInt : undefined}
+            />
+
             {activeItem.currentValue !== null ? (
               <SegmentedControl
                 value={entryMode}
                 onChange={setEntryMode}
                 options={[
-                  { label: l('New Retest', 'Nouveau re-test', 'إعادة اختبار'), value: 'new' },
-                  { label: l('Fix Last Entry', 'Corriger saisie', 'تصحيح آخر قيمة'), value: 'correct' },
+                  { label: l('New Test', 'Nouveau', 'جديد'), value: 'new' },
+                  { label: l('Fix Last', 'Corriger', 'تصحيح'), value: 'correct' },
                 ]}
               />
             ) : null}
 
-            <AppInput
-              label={l(`Value (${activeItem.unit})`, `Valeur (${activeItem.unit})`, `القيمة (${activeItem.unit})`)}
-              keyboardType="decimal-pad"
-              value={valueInput}
-              onChangeText={setValueInput}
-              placeholder={String(activeItem.target ?? '')}
-            />
+            {isLiftMetric(activeItem.id) ? (
+              <WeightRepsInput
+                loadKg={loadKg}
+                reps={repsInt}
+                bodyWeightKg={bwKg}
+                unitWeight={unitWeight}
+                isAddedWeight={activeItem.id === 'pullup_1rm'}
+                onChange={(nextKg, nextReps) => {
+                  setLoadKg(nextKg);
+                  setRepsInt(nextReps);
+                }}
+                onQuickEditBodyweight={(nextBwKg) => {
+                  updateUser({ bodyweightKg: nextBwKg });
+                  updateBwMutation.mutate({ bodyweightKg: nextBwKg });
+                }}
+              />
+            ) : isRepsMetric(activeItem.id) ? (
+              <RepsCounterInput value={Math.round(numericVal)} onChange={setNumericVal} />
+            ) : isTimedMetric(activeItem.id) ? (
+              <TimedPerformanceInput
+                metricId={activeItem.id as 'dead_hang' | 'sprint_400m' | 'run_5k'}
+                value={numericVal}
+                onChange={setNumericVal}
+              />
+            ) : (
+              <HapticRulerInput
+                value={numericVal}
+                min={RULER_BOUNDS[activeItem.id]?.min ?? activeItem.min}
+                max={RULER_BOUNDS[activeItem.id]?.max ?? activeItem.max}
+                step={RULER_BOUNDS[activeItem.id]?.step ?? 0.5}
+                unit={activeItem.unit}
+                onChange={setNumericVal}
+              />
+            )}
 
-            <AppInput
-              label={l('Date (YYYY-MM-DD)', 'Date (AAAA-MM-JJ)', 'التاريخ')}
-              value={measuredDateInput}
-              onChangeText={setMeasuredDateInput}
-            />
-
-            {permittedMethods.length > 1 ? (
-              <View style={{ gap: 6 }}>
-                <AppText size="xxsm" weight="bold" tone="sub">
-                  {l('METHOD', 'MÉTHODE', 'الطريقة')}
-                </AppText>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  {permittedMethods.map((m) => {
-                    const active = method === m;
-                    return (
-                      <Pressable
-                        key={m}
-                        onPress={() => setMethod(m)}
-                        style={{
-                          paddingHorizontal: 10,
-                          paddingVertical: 6,
-                          borderRadius: RADII.pill,
-                          backgroundColor: active ? hexToRgba(c.constant, 0.2) : c.thirdBg,
-                        }}
-                      >
-                        <AppText size="xxsm" weight="bold" tone={active ? 'constant' : 'sub'}>
-                          {l(...METHOD_LABELS[m])}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            ) : null}
+            <AppleDatePickerField value={measuredDate} onChange={setMeasuredDate} />
 
             <AppButton
               title={
                 entryMode === 'correct'
-                  ? l('Save Correction', 'Enregistrer correction', 'حفظ التصحيح')
-                  : l('Save Test Result', 'Enregistrer le test', 'حفظ النتيجة')
+                  ? l('Save Fix', 'Corriger', 'حفظ التصحيح')
+                  : l('Save Result', 'Enregistrer', 'حفظ النتيجة')
               }
+              size="lg"
               loading={logMutation.isPending}
-              onPress={() => {
-                const parsed = parseLocaleNumber(valueInput);
-                if (parsed === null) return;
-                logMutation.mutate({
-                  metricId: activeItem.id,
-                  value: parsed,
-                  localDate: measuredDateInput.trim() || localTodayIso(),
-                  mode: entryMode === 'correct' ? 'correct' : 'retest',
-                  method,
-                });
-              }}
+              onPress={handleSave}
               fullWidth
+              pill
             />
 
             {historyRows.length > 0 ? (
-              <View style={{ gap: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: hexToRgba(c.text, 0.08) }}>
-                <AppText size="xxsm" weight="bold" tone="sub">
-                  {l('COMPARABLE HISTORY', 'HISTORIQUE COMPARABLE', 'سجل الاختبارات')}
-                </AppText>
-                {historyRows.slice(0, 5).map((obs) => (
+              <View style={{ gap: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: hexToRgba(c.text, 0.08) }}>
+                {historyRows.slice(0, 4).map((obs) => (
                   <View key={obs.id} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                     <AppText size="xsm" tone="sub">
-                      {obs.measuredAt?.slice(0, 10)}
+                      {formatCalendarDateLabel(obs.measuredAt, todayIso, l)}
                     </AppText>
-                    <AppText size="xsm" weight="bold">
-                      {obs.value} {activeItem.unit}
+                    <AppText size="xsm" weight="bold" tabular>
+                      {formatHumanBenchmarkValue({
+                        metricId: activeItem.id,
+                        value: obs.value ?? 0,
+                        unit: activeItem.unit,
+                        unitWeight,
+                        bodyWeightKg: obs.bodyWeightKg ?? bwKg,
+                        derivation: obs.derivation ?? null,
+                      })}
                     </AppText>
                   </View>
                 ))}
@@ -378,7 +464,7 @@ export function BenchmarkLabScreen() {
 
             {activeItem.currentValue !== null ? (
               <AppButton
-                title={l('Clear Latest Result', 'Effacer la dernière mesure', 'مسح آخر نتيجة')}
+                title={l('Clear', 'Effacer', 'مسح')}
                 variant="ghost"
                 size="sm"
                 loading={clearMutation.isPending}
@@ -388,6 +474,15 @@ export function BenchmarkLabScreen() {
           </View>
         ) : null}
       </AppModal>
+
+      <RankUpCinematicModal
+        visible={Boolean(celebration)}
+        onClose={() => setCelebration(null)}
+        metricName={celebration?.metricName}
+        valueLabel={celebration?.valueLabel}
+        previousTopPercent={celebration?.previousTopPercent}
+        newTopPercent={celebration?.newTopPercent}
+      />
     </ScreenContainer>
   );
 }

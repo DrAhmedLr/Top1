@@ -3,17 +3,17 @@ import { Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { kgToLbs, lbsToKg, parseLocaleNumber, type RankTier } from '@apexlift/shared';
+import { kgToLbs, lbsToKg } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
+import { HapticRulerInput } from '../../components/inputs';
 import { MuscleBodygraphSvg, type BodygraphMode } from '../../components/rank/MuscleBodygraphSvg';
 import {
   AppButton,
   AppCard,
-  AppInput,
   AppModal,
   AppText,
   AvatarView,
-  RankBadge,
+  PercentageBadge,
   ScreenContainer,
   SegmentedControl,
   SkeletonCard,
@@ -21,11 +21,10 @@ import {
 import { useLocale } from '../../i18n/LocaleProvider';
 import type { MainStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../stores/authStore';
-import { RANK_SOLID_ACCENT } from '../../theme/rankGradients';
 import { useResponsiveLayout } from '../../theme/useResponsiveLayout';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
-import { formatStandingHeadline } from '../../utils/tierPresentation';
+import { formatTopPercent, percentToVisualSpec } from '../../utils/tierPresentation';
 
 export function RanksTabScreen() {
   const { theme } = useTheme();
@@ -39,11 +38,14 @@ export function RanksTabScreen() {
   const user = useAuthStore((s) => s.user);
   const updateUser = useAuthStore((s) => s.updateUser);
   const unit = user?.unitWeight ?? 'kg';
+  const bwKg = user?.bodyweightKg ?? 75;
   const isFemale = user?.rankingSex === 'Female';
 
   const [bgMode, setBgMode] = useState<BodygraphMode>('capability');
   const [bwModalOpen, setBwModalOpen] = useState(false);
-  const [bwInput, setBwInput] = useState('');
+  const [bwDisplayVal, setBwDisplayVal] = useState(
+    unit === 'lbs' ? Math.round(kgToLbs(bwKg)) : Math.round(bwKg)
+  );
 
   const top1Query = trpc.top1.getOverview.useQuery();
   const programsQuery = trpc.coach.listPrograms.useQuery();
@@ -51,21 +53,21 @@ export function RanksTabScreen() {
     onSuccess: (updated) => {
       updateUser({ bodyweightKg: updated.bodyweightKg });
       void utils.top1.getOverview.invalidate();
+      void utils.top1.listMetrics.invalidate();
       setBwModalOpen(false);
     },
   });
 
   const top1 = top1Query.data;
-  const overallTier = (top1?.badge.badgeTier ?? 'Unranked') as RankTier;
-  const overallDivision = top1?.badge.division ?? 1;
-  const accent = RANK_SOLID_ACCENT[overallTier] ?? c.constant;
+  const overallPercent = top1?.overall.overall?.percent ?? null;
+  const spec = percentToVisualSpec(overallPercent);
   const muscles = top1?.physiology.svgMuscles ?? {};
   const coverageCount = top1?.coverageSummary?.coverageCount ?? 0;
   const activeGoal = programsQuery.data?.programs?.[0] ?? null;
   const displayBw =
     unit === 'lbs'
-      ? `${Math.round(kgToLbs(user?.bodyweightKg ?? 75))} lbs`
-      : `${Number((user?.bodyweightKg ?? 75).toFixed(1))} kg`;
+      ? `${Math.round(kgToLbs(bwKg))} lbs`
+      : `${Number(bwKg.toFixed(1))} kg`;
 
   return (
     <ScreenContainer
@@ -76,17 +78,12 @@ export function RanksTabScreen() {
         void programsQuery.refetch();
       }}
     >
-      {/* Header */}
+      {/* Minimal Header */}
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <AppText size="xxsm" weight="xbold" tone="constant" style={{ letterSpacing: 1 }}>
-            {l('PROGRESS', 'PROGRÈS', 'التقدم')}
-          </AppText>
-          <AppText size="xxl" weight="black">
-            {l('Standings & Retests', 'Classement & re-tests', 'التصنيف وإعادة الاختبار')}
-          </AppText>
-        </View>
-        <Pressable onPress={() => navigation.navigate('ProfileSettings')} hitSlop={6}>
+        <AppText size="xxl" weight="black" style={{ letterSpacing: -0.6 }}>
+          {l('Progress', 'Progrès', 'التقدم')}
+        </AppText>
+        <Pressable onPress={() => navigation.navigate('ProfileSettings')} hitSlop={8}>
           <AvatarView config={user?.avatarConfig} name={user?.displayName} size={38} />
         </Pressable>
       </View>
@@ -101,142 +98,129 @@ export function RanksTabScreen() {
               : { gap: 14 }
           }
         >
-          {/* Left: Overall Standing + 4 Competitive Axes */}
+          {/* Left: Overall Ring + 4 Axes + Goal/BW */}
           <View style={layout.isDesktop ? { flex: 1.25, gap: 14 } : { gap: 14 }}>
-            <AppCard glowColor={accent} style={{ gap: 16 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-                <RankBadge tier={overallTier} division={overallDivision} size={74} showShine />
+            <AppCard glowColor={overallPercent !== null ? spec.color : undefined} style={{ gap: 16 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+                <PercentageBadge topPercent={overallPercent} size={82} showShine />
                 <View style={{ flex: 1, gap: 3 }}>
-                  <AppText size="xxsm" weight="xbold" style={{ color: accent, letterSpacing: 0.8 }}>
-                    {l('TOP1 CHALLENGE STANDING', 'CLASSEMENT DÉFI TOP1', 'تصنيف تحدي TOP1')}
+                  <AppText size="xxl" weight="black" tabular style={{ letterSpacing: -0.6 }}>
+                    {overallPercent !== null ? formatTopPercent(overallPercent) : '—'}
                   </AppText>
-                  <AppText size="xxl" weight="black">
-                    {formatStandingHeadline(top1?.overall.overall?.percent ?? null, coverageCount, l)}
-                  </AppText>
-                  <AppText size="xsm" tone="sub">
-                    {coverageCount < 4
-                      ? l(
-                          'Provisional — test all 4 axes to unlock full standing.',
-                          'Provisoire — teste les 4 axes pour un score complet.',
-                          'مبدئي — اختبر المحاور الأربعة لتقييم كامل.'
-                        )
-                      : l(
-                          'All 4 challenge axes measured.',
-                          'Les 4 axes de défi sont mesurés.',
-                          'تم قياس المحاور الأربعة كاملة.'
-                        )}
+                  <AppText size="xsm" weight="semibold" tone="sub" tabular>
+                    {coverageCount}/4 {l('axes', 'axes', 'محاور')}
                   </AppText>
                 </View>
               </View>
 
-              {/* 4 Competitive Axis Cards */}
               {top1 ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {top1.areas.map((a) => (
-                    <Pressable
-                      key={a.area}
-                      onPress={() =>
-                        navigation.navigate('BenchmarkLab', {
-                          initialPillar: 'strength',
-                          initialArea: a.area,
-                        })
-                      }
-                      style={{
-                        width: '48.5%',
-                        flexGrow: 1,
-                        padding: 12,
-                        borderRadius: RADII.input,
-                        backgroundColor: c.thirdBg,
-                        gap: 3,
-                        borderWidth: 1,
-                        borderColor: hexToRgba(a.meta.color, 0.3),
-                      }}
-                    >
-                      <AppText size="xxsm" weight="bold" tone="sub">
-                        {a.meta.label[localeIdx]}
-                      </AppText>
-                      <AppText size="lg" weight="black" style={{ color: a.tier ? a.meta.color : c.subText }}>
-                        {a.tier ? `Top ${a.tier}%` : l('Untested', 'À tester', 'لم يُختبر')}
-                      </AppText>
-                      <AppText size="xxsm" tone="sub">
-                        {a.tests.length > 0
-                          ? l(`${a.tests.length} test(s) logged`, `${a.tests.length} test(s)`, `${a.tests.length} اختبار`)
-                          : l('Tap to test →', 'Tester →', 'اضغط للاختبار ←')}
-                      </AppText>
-                    </Pressable>
-                  ))}
+                  {top1.areas.map((a) => {
+                    const pct = a.points !== null ? 100 * 10 ** -a.points : null;
+                    const areaSpec = percentToVisualSpec(pct);
+                    return (
+                      <Pressable
+                        key={a.area}
+                        onPress={() =>
+                          navigation.navigate('BenchmarkLab', {
+                            initialPillar: 'strength',
+                            initialArea: a.area,
+                          })
+                        }
+                        style={{
+                          width: '48.5%',
+                          flexGrow: 1,
+                          padding: 12,
+                          borderRadius: 14,
+                          backgroundColor: c.thirdBg,
+                          gap: 6,
+                          borderWidth: 1,
+                          borderColor: pct !== null ? hexToRgba(areaSpec.color, 0.28) : 'transparent',
+                        }}
+                      >
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <AppText size="xsm" weight="semibold" tone="sub">
+                            {a.meta.label[localeIdx]}
+                          </AppText>
+                          <PercentageBadge topPercent={pct} size={34} compact />
+                        </View>
+                        <View
+                          style={{
+                            height: 4,
+                            borderRadius: RADII.pill,
+                            backgroundColor: theme.dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <View
+                            style={{
+                              height: '100%',
+                              width: `${Math.round(areaSpec.progress * 100)}%`,
+                              backgroundColor: areaSpec.color,
+                            }}
+                          />
+                        </View>
+                      </Pressable>
+                    );
+                  })}
                 </View>
               ) : null}
 
               <AppButton
-                title={l('Open Benchmarks & Retests', 'Ouvrir les repères & re-tests', 'فتح المعايير وإعادة الاختبار')}
+                title={l('Benchmarks', 'Tests', 'الاختبارات')}
                 onPress={() => navigation.navigate('BenchmarkLab')}
                 fullWidth
+                pill
               />
             </AppCard>
 
-            {/* Active Goal Forecast + Single Bodyweight Quick Edit */}
+            {/* Compact Goal & Bodyweight Card */}
             <AppCard style={{ gap: 12 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <AppText size="xxsm" weight="xbold" tone="constant">
-                  {l('ACTIVE GOAL & FORECAST', 'OBJECTIF & PRÉVISION', 'الهدف والتوقع')}
-                </AppText>
-                <Pressable onPress={() => navigation.navigate('CoachHub', { initialTab: 'goals' })}>
-                  <AppText size="xsm" weight="bold" tone="constant">
-                    {activeGoal ? l('Manage', 'Gérer', 'إدارة') : l('+ Set Goal', '+ Définir', '+ إضافة هدف')}
+              <Pressable
+                onPress={() => navigation.navigate('CoachHub', { initialTab: 'goals' })}
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+              >
+                <View style={{ flex: 1, gap: 2 }}>
+                  <AppText size="md" weight="bold">
+                    {activeGoal ? activeGoal.metricName : l('Goals', 'Objectifs', 'الأهداف')}
                   </AppText>
-                </Pressable>
-              </View>
-
-              {activeGoal ? (
-                <View style={{ gap: 4 }}>
-                  <AppText size="md" weight="black">
-                    {activeGoal.metricName}: {activeGoal.current} → {activeGoal.target} {activeGoal.unit}
-                  </AppText>
-                  <AppText size="xsm" tone="sub">
-                    {l('Deadline', 'Échéance', 'الموعد')}: {activeGoal.deadline}
-                    {activeGoal.forecast.kind === 'ready'
-                      ? ` · ${Math.round(activeGoal.forecast.probability * 100)}% ${l('on-track chance', 'prob. réussite', 'فرصة النجاح')}`
-                      : ''}
+                  <AppText size="xsm" tone="sub" tabular>
+                    {activeGoal
+                      ? `${activeGoal.current} → ${activeGoal.target} ${activeGoal.unit}`
+                      : l('Add goal', 'Ajouter', 'إضافة هدف')}
                   </AppText>
                 </View>
-              ) : (
-                <AppText size="sm" tone="sub">
-                  {l(
-                    'Pin one benchmark goal with a target date to unlock pacing guidance.',
-                    'Fixe un objectif avec une date cible pour suivre ton rythme.',
-                    'حدد هدفاً وتاريخاً مستهدفاً لمتابعة وتيرة تقدمك.'
-                  )}
-                </AppText>
-              )}
+                <Ionicons name="chevron-forward" size={18} color={c.subText} />
+              </Pressable>
 
               <View
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  paddingTop: 10,
+                  paddingTop: 12,
                   borderTopWidth: 1,
                   borderTopColor: hexToRgba(c.text, 0.08),
                 }}
               >
                 <View>
-                  <AppText size="xxsm" tone="sub">
-                    {l('BODYWEIGHT (USED FOR RATIOS)', 'POIDS DE CORPS', 'وزن الجسم')}
+                  <AppText size="xxsm" weight="semibold" tone="sub">
+                    {l('Bodyweight', 'Poids', 'الوزن')}
                   </AppText>
-                  <AppText size="md" weight="black">
+                  <AppText size="lg" weight="black" tabular>
                     {displayBw}
                   </AppText>
                 </View>
                 <AppButton
-                  title={l('Update', 'Mettre à jour', 'تحديث')}
+                  title={l('Edit', 'Modifier', 'تعديل')}
                   size="sm"
                   variant="secondary"
+                  pill
                   onPress={() => {
-                    setBwInput(
+                    setBwDisplayVal(
                       unit === 'lbs'
-                        ? String(Math.round(kgToLbs(user?.bodyweightKg ?? 75)))
-                        : String(Number((user?.bodyweightKg ?? 75).toFixed(1)))
+                        ? Math.round(kgToLbs(bwKg))
+                        : Math.round(bwKg)
                     );
                     setBwModalOpen(true);
                   }}
@@ -245,16 +229,14 @@ export function RanksTabScreen() {
             </AppCard>
           </View>
 
-          {/* Right: Clean Interactive Body Map (Capability & Recovery only) */}
+          {/* Right: Clean Interactive Muscle Map */}
           <AppCard style={{ gap: 12, ...(layout.isDesktop ? { flex: 1 } : {}) }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <AppText size="md" weight="black">
-                {l('Muscle Map', 'Carte musculaire', 'خريطة العضلات')}
+              <AppText size="md" weight="bold">
+                {l('Muscles', 'Muscles', 'العضلات')}
               </AppText>
-              <Pressable onPress={() => navigation.navigate('Bodygraph')}>
-                <AppText size="xsm" weight="bold" tone="constant">
-                  {l('Full Map →', 'Ouvrir →', 'فتح ←')}
-                </AppText>
+              <Pressable onPress={() => navigation.navigate('Bodygraph')} hitSlop={8}>
+                <Ionicons name="expand-outline" size={18} color={c.constant} />
               </Pressable>
             </View>
 
@@ -262,8 +244,8 @@ export function RanksTabScreen() {
               value={bgMode}
               onChange={setBgMode}
               options={[
-                { label: l('Strength Level', 'Niveau', 'المستوى'), value: 'capability' },
-                { label: l('Recovery', 'Récupération', 'التعافي'), value: 'recovery' },
+                { label: l('Level', 'Niveau', 'المستوى'), value: 'capability' },
+                { label: l('Recovery', 'Récup.', 'التعافي'), value: 'recovery' },
               ]}
             />
 
@@ -283,27 +265,28 @@ export function RanksTabScreen() {
         </View>
       )}
 
-      {/* Single Bodyweight Update Modal */}
+      {/* Bodyweight Haptic Ruler Modal */}
       <AppModal
         visible={bwModalOpen}
         onClose={() => setBwModalOpen(false)}
-        title={l('Update Bodyweight', 'Mettre à jour le poids', 'تحديث وزن الجسم')}
-        subtitle={l('Used across all relative strength calculations.', 'Utilisé pour tous les ratios de force.', 'يُستخدم في جميع حسابات القوة النسبية.')}
+        title={l('Bodyweight', 'Poids', 'الوزن')}
       >
-        <AppInput
-          label={unit === 'lbs' ? 'lbs' : 'kg'}
-          keyboardType="decimal-pad"
-          value={bwInput}
-          onChangeText={setBwInput}
+        <HapticRulerInput
+          value={bwDisplayVal}
+          min={unit === 'lbs' ? 80 : 35}
+          max={unit === 'lbs' ? 440 : 200}
+          step={1}
+          unit={unit}
+          onChange={setBwDisplayVal}
         />
         <AppButton
-          title={l('Save Bodyweight', 'Enregistrer', 'حفظ')}
+          title={l('Save', 'Enregistrer', 'حفظ')}
+          size="lg"
+          pill
           loading={updateProfile.isPending}
           onPress={() => {
-            const parsed = parseLocaleNumber(bwInput);
-            if (parsed === null || parsed <= 0) return;
-            const kg = unit === 'lbs' ? lbsToKg(parsed) : parsed;
-            updateProfile.mutate({ bodyweightKg: Math.max(35, Math.min(250, kg)) });
+            const kg = unit === 'lbs' ? lbsToKg(bwDisplayVal) : bwDisplayVal;
+            updateProfile.mutate({ bodyweightKg: Math.max(35, Math.min(250, Number(kg.toFixed(1)))) });
           }}
           fullWidth
         />

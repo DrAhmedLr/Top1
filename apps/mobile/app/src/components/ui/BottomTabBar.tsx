@@ -361,9 +361,9 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
         style={{
           width: 244,
           height: '100%',
-          backgroundColor: theme.dark ? '#110C1D' : c.secondBg,
+          backgroundColor: theme.dark ? '#0A0A0C' : c.secondBg,
           borderRightWidth: 1,
-          borderRightColor: theme.dark ? hexToRgba('#FFFFFF', 0.08) : c.thirdBg,
+          borderRightColor: theme.dark ? hexToRgba('#FFFFFF', 0.08) : hexToRgba('#000000', 0.07),
           paddingHorizontal: 14,
           paddingTop: 20,
           paddingBottom: 18,
@@ -377,23 +377,18 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
               <LinearGradient
                 colors={[c.constantOvertone, c.constant]}
                 style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 11,
+                  width: 32,
+                  height: 32,
+                  borderRadius: 9,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                <Ionicons name="flash" size={18} color="#0F0A18" />
+                <Ionicons name="flash" size={16} color="#FFFFFF" />
               </LinearGradient>
-              <View>
-                <AppText size="md" weight="black" style={{ letterSpacing: 0.6 }}>
-                  TOP1%
-                </AppText>
-                <AppText size="xxsm" weight="bold" tone="constant">
-                  {l('TEST · TRAIN · RETEST', 'TESTER · ENTRAÎNER', 'اختبر · تدرّب · أعد')}
-                </AppText>
-              </View>
+              <AppText size="lg" weight="black" style={{ letterSpacing: -0.3 }}>
+                TOP1
+              </AppText>
             </View>
 
             <Pressable
@@ -493,15 +488,15 @@ export function BottomTabBar({ state, navigation }: BottomTabBarProps) {
   return (
     <View
       style={{
-        backgroundColor: theme.dark ? 'rgba(17, 12, 28, 0.88)' : 'rgba(255, 255, 255, 0.92)',
+        backgroundColor: theme.dark ? 'rgba(14, 14, 18, 0.88)' : 'rgba(255, 255, 255, 0.92)',
         borderTopWidth: 1,
-        borderTopColor: theme.dark ? hexToRgba('#FFFFFF', 0.1) : c.thirdBg,
+        borderTopColor: theme.dark ? hexToRgba('#FFFFFF', 0.08) : hexToRgba('#000000', 0.07),
         paddingBottom: Math.max(10, insets.bottom),
         ...(Platform.OS === 'web'
           ? ({
-              boxShadow: '0px -10px 28px rgba(0, 0, 0, 0.38)',
-              backdropFilter: 'blur(18px)',
-              WebkitBackdropFilter: 'blur(18px)',
+              boxShadow: '0px -6px 24px rgba(0, 0, 0, 0.28)',
+              backdropFilter: 'blur(20px)',
+              WebkitBackdropFilter: 'blur(20px)',
             } as object)
           : {}),
       }}

@@ -1,13 +1,10 @@
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useRoute, type RouteProp } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
-import { parseLocaleNumber } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
 import {
   AppButton,
   AppCard,
-  AppInput,
   AppModal,
   AppText,
   ScreenContainer,
@@ -20,15 +17,19 @@ import type { MainStackParamList } from '../../navigation/types';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
+import { selectionHaptic } from '../../utils/haptics';
+import { shortMetricName } from '../../utils/tierPresentation';
 
 const GOAL_CANDIDATES = [
-  { id: 'pushups', label: ['Strict Push-Ups', 'Pompes strictes', 'ضغط صارم'] as [string, string, string], unit: 'metric' as const, defaultBase: 20, defaultTarget: 35 },
-  { id: 'pullups', label: ['Strict Pull-Ups', 'Tractions strictes', 'عقلة صارمة'] as [string, string, string], unit: 'metric' as const, defaultBase: 8, defaultTarget: 15 },
-  { id: 'dips', label: ['Parallel Dips', 'Dips parallèles', 'غطس متوازي'] as [string, string, string], unit: 'metric' as const, defaultBase: 12, defaultTarget: 22 },
-  { id: 'bench_1rm', label: ['Bench Press (kg)', 'Développé couché (kg)', 'ضغط صدر (كغ)'] as [string, string, string], unit: 'kg' as const, defaultBase: 80, defaultTarget: 100 },
-  { id: 'squat_1rm', label: ['Back Squat (kg)', 'Squat arrière (kg)', 'سكوات (كغ)'] as [string, string, string], unit: 'kg' as const, defaultBase: 100, defaultTarget: 125 },
-  { id: 'dead_hang', label: ['Dead Hang (sec)', 'Suspension (s)', 'تعلق (ث)'] as [string, string, string], unit: 'metric' as const, defaultBase: 45, defaultTarget: 90 },
+  { id: 'pushups', unit: 'metric' as const, defaultBase: 20, defaultTarget: 35, step: 5 },
+  { id: 'pullups', unit: 'metric' as const, defaultBase: 8, defaultTarget: 15, step: 1 },
+  { id: 'dips', unit: 'metric' as const, defaultBase: 12, defaultTarget: 22, step: 2 },
+  { id: 'bench_1rm', unit: 'kg' as const, defaultBase: 80, defaultTarget: 100, step: 5 },
+  { id: 'squat_1rm', unit: 'kg' as const, defaultBase: 100, defaultTarget: 125, step: 5 },
+  { id: 'dead_hang', unit: 'metric' as const, defaultBase: 45, defaultTarget: 90, step: 10 },
 ];
+
+const WEEK_CHOICES = [4, 8, 12, 16] as const;
 
 export function CoachHubScreen() {
   const { theme } = useTheme();
@@ -41,12 +42,11 @@ export function CoachHubScreen() {
   const startFromPreset = useWorkoutStore((s) => s.startFromPreset);
 
   const [tab, setTab] = useState<'goals' | 'today'>(route.params?.initialTab ?? 'goals');
-  const [showWhy, setShowWhy] = useState(false);
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [newGoal, setNewGoal] = useState(GOAL_CANDIDATES[0]);
-  const [baselineStr, setBaselineStr] = useState(String(GOAL_CANDIDATES[0].defaultBase));
-  const [targetStr, setTargetStr] = useState(String(GOAL_CANDIDATES[0].defaultTarget));
-  const [weeksStr, setWeeksStr] = useState('8');
+  const [baseline, setBaseline] = useState(GOAL_CANDIDATES[0].defaultBase);
+  const [target, setTarget] = useState(GOAL_CANDIDATES[0].defaultTarget);
+  const [weeks, setWeeks] = useState<number>(8);
   const [daysPerWeek, setDaysPerWeek] = useState<1 | 2 | 3>(3);
 
   const decisionQuery = trpc.coach.getTodayDecision.useQuery({});
@@ -59,7 +59,7 @@ export function CoachHubScreen() {
       void utils.top1.getOverview.invalidate();
       setGoalModalOpen(false);
     },
-    onError: (err) => showAlert({ title: l('Could not create goal', 'Erreur', 'تعذر إنشاء الهدف'), message: err.message }),
+    onError: (err) => showAlert({ title: l('Error', 'Erreur', 'خطأ'), message: err.message }),
   });
 
   const programs = programsQuery.data?.programs ?? [];
@@ -67,72 +67,46 @@ export function CoachHubScreen() {
 
   return (
     <ScreenContainer scroll>
-      <StackHeader
-        title={l('Goals & Coach Plan', 'Objectifs & plan coach', 'الأهداف وخطة المدرب')}
-        subtitle={l(
-          'Set a target date and pace your weekly sessions',
-          'Fixe une échéance et adapte tes séances',
-          'حدد هدفاً وتاريخاً لتنظيم جلساتك'
-        )}
-      />
+      <StackHeader title={l('Goals', 'Objectifs', 'الأهداف')} />
 
       <SegmentedControl
         value={tab}
         onChange={setTab}
         options={[
-          { label: l('Goals & Forecast', 'Objectifs', 'الأهداف'), value: 'goals' },
-          { label: l('Today’s Guidance', 'Séance du jour', 'توجيه اليوم'), value: 'today' },
+          { label: l('Goals', 'Objectifs', 'الأهداف'), value: 'goals' },
+          { label: l('Today', 'Aujourd’hui', 'اليوم'), value: 'today' },
         ]}
       />
 
       {tab === 'goals' ? (
         <View style={{ gap: 12 }}>
           <AppButton
-            title={l('+ Set New Goal', '+ Nouvel objectif', '+ هدف جديد')}
+            title={l('+ New Goal', '+ Nouvel objectif', '+ هدف جديد')}
             onPress={() => setGoalModalOpen(true)}
             fullWidth
+            pill
           />
 
-          {programs.length === 0 ? (
-            <AppCard>
-              <AppText size="sm" tone="sub">
-                {l(
-                  'No active goals yet. Pin one movement to unlock weekly sessions and forecast odds.',
-                  'Aucun objectif actif. Choisis un mouvement pour débloquer ton plan.',
-                  'لا توجد أهداف نشطة بعد. اختر تمريناً لتفعيل خطتك.'
-                )}
-              </AppText>
-            </AppCard>
-          ) : (
-            programs.map((p) => {
-              const probPct =
-                p.forecast.kind === 'ready' ? Math.round(p.forecast.probability * 100) : null;
-              return (
-                <AppCard key={p.planId} style={{ gap: 8 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <AppText size="md" weight="black">
-                      {p.metricName}
+          {programs.map((p) => {
+            const probPct = p.forecast.kind === 'ready' ? Math.round(p.forecast.probability * 100) : null;
+            return (
+              <AppCard key={p.planId} style={{ gap: 6 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <AppText size="md" weight="bold">
+                    {p.metricName}
+                  </AppText>
+                  {probPct !== null ? (
+                    <AppText size="md" weight="black" tone={probPct >= 65 ? 'check' : 'constant'} tabular>
+                      {probPct}%
                     </AppText>
-                    {probPct !== null ? (
-                      <AppText size="md" weight="black" tone={probPct >= 65 ? 'check' : 'constant'}>
-                        {probPct}%
-                      </AppText>
-                    ) : null}
-                  </View>
-                  <AppText size="sm" tone="sub">
-                    {p.current} → {p.target} {p.unit} · {l('Target date', 'Échéance', 'الموعد')}: {p.deadline}
-                  </AppText>
-                  <AppText size="xsm" tone="sub">
-                    {l(
-                      `Next prescription: ${p.prescription.sets} × ${p.prescription.amount}`,
-                      `Prochaine séance : ${p.prescription.sets} × ${p.prescription.amount}`,
-                      `الجلسة القادمة: ${p.prescription.sets} × ${p.prescription.amount}`
-                    )}
-                  </AppText>
-                </AppCard>
-              );
-            })
-          )}
+                  ) : null}
+                </View>
+                <AppText size="sm" tone="sub" tabular>
+                  {p.current} → {p.target} {p.unit} · {p.deadline}
+                </AppText>
+              </AppCard>
+            );
+          })}
         </View>
       ) : (
         <View style={{ gap: 12 }}>
@@ -146,16 +120,17 @@ export function CoachHubScreen() {
                   <AppText size="md" weight="bold">
                     {decision.recommended.exercise[localeIdx]}
                   </AppText>
-                  <AppText size="xsm" tone="constant" weight="bold">
+                  <AppText size="xsm" tone="constant" weight="bold" tabular>
                     {decision.recommended.sets} × {decision.recommended.amount}{' '}
                     {decision.recommended.loadKg > 0 ? `@ ${decision.recommended.loadKg} kg` : ''} ·{' '}
-                    {decision.recommended.totalMinutes} min
+                    {decision.recommended.totalMinutes}m
                   </AppText>
                 </View>
               ) : null}
               {decision.recommended ? (
                 <AppButton
-                  title={l('Start This Session', 'Lancer cette séance', 'ابدأ هذه الجلسة')}
+                  title={l('Start', 'Lancer', 'ابدأ')}
+                  pill
                   onPress={() => {
                     const rec = decision.recommended!;
                     const isTimed = rec.mode === 'seconds';
@@ -193,46 +168,18 @@ export function CoachHubScreen() {
                   fullWidth
                 />
               ) : null}
-
-              <Pressable onPress={() => setShowWhy((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Ionicons name="information-circle-outline" size={16} color={c.subText} />
-                <AppText size="xsm" tone="sub">
-                  {showWhy
-                    ? l('Hide reasoning', 'Masquer l’explication', 'إخفاء السبب')
-                    : l('Why this session?', 'Pourquoi cette séance ?', 'لماذا هذه الجلسة؟')}
-                </AppText>
-              </Pressable>
-              {showWhy ? (
-                <AppText size="xsm" tone="sub">
-                  {l(
-                    'Chosen automatically based on your recovery, available time, and active goal deadline.',
-                    'Choisi automatiquement selon ta récupération, ton temps et ton échéance.',
-                    'تم اختيارها تلقائياً بناءً على تعافيك ووقتك وموعد هدفك.'
-                  )}
-                </AppText>
-              ) : null}
             </AppCard>
-          ) : (
-            <AppCard>
-              <AppText size="sm" tone="sub">
-                {l(
-                  'Create a goal first to receive tailored daily guidance.',
-                  'Crée d’abord un objectif pour recevoir ta séance guidée.',
-                  'أنشئ هدفاً أولاً لتلقي التوجيه اليومي.'
-                )}
-              </AppText>
-            </AppCard>
-          )}
+          ) : null}
         </View>
       )}
 
-      {/* Create Goal Modal */}
+      {/* Tactile Goal Creator */}
       <AppModal
         visible={goalModalOpen}
         onClose={() => setGoalModalOpen(false)}
         title={l('New Goal', 'Nouvel objectif', 'هدف جديد')}
       >
-        <View style={{ gap: 12 }}>
+        <View style={{ gap: 14 }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {GOAL_CANDIDATES.map((cand) => {
               const active = cand.id === newGoal.id;
@@ -240,89 +187,116 @@ export function CoachHubScreen() {
                 <Pressable
                   key={cand.id}
                   onPress={() => {
+                    selectionHaptic();
                     setNewGoal(cand);
-                    setBaselineStr(String(cand.defaultBase));
-                    setTargetStr(String(cand.defaultTarget));
+                    setBaseline(cand.defaultBase);
+                    setTarget(cand.defaultTarget);
                   }}
                   style={{
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
                     borderRadius: RADII.pill,
-                    backgroundColor: active ? hexToRgba(c.constant, 0.22) : c.thirdBg,
+                    backgroundColor: active ? hexToRgba(c.constant, 0.2) : c.thirdBg,
                   }}
                 >
-                  <AppText size="xxsm" weight="bold" tone={active ? 'constant' : 'sub'}>
-                    {l(...cand.label)}
+                  <AppText size="xsm" weight="bold" tone={active ? 'constant' : 'sub'}>
+                    {shortMetricName(cand.id, cand.id, l)}
                   </AppText>
                 </Pressable>
               );
             })}
           </View>
 
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <AppInput
-              label={l('Current', 'Actuel', 'الحالي')}
-              keyboardType="decimal-pad"
-              value={baselineStr}
-              onChangeText={setBaselineStr}
-              containerStyle={{ flex: 1 }}
-            />
-            <AppInput
-              label={l('Target', 'Cible', 'الهدف')}
-              keyboardType="decimal-pad"
-              value={targetStr}
-              onChangeText={setTargetStr}
-              containerStyle={{ flex: 1 }}
-            />
-          </View>
-
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
-            <AppInput
-              label={l('Weeks (4–24)', 'Semaines (4–24)', 'أسابيع')}
-              keyboardType="number-pad"
-              value={weeksStr}
-              onChangeText={setWeeksStr}
-              containerStyle={{ flex: 1 }}
-            />
-            <View style={{ flexDirection: 'row', gap: 4 }}>
-              {([1, 2, 3] as const).map((d) => (
-                <Pressable
-                  key={d}
-                  onPress={() => setDaysPerWeek(d)}
-                  style={{
-                    paddingHorizontal: 12,
-                    height: 44,
-                    borderRadius: RADII.input,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: daysPerWeek === d ? c.constant : c.thirdBg,
-                  }}
-                >
-                  <AppText size="xsm" weight="bold" tone={daysPerWeek === d ? 'constantT' : 'sub'}>
-                    {d}×
-                  </AppText>
+          {/* Current & Target Steppers */}
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1, padding: 12, borderRadius: 14, backgroundColor: c.thirdBg, alignItems: 'center', gap: 6 }}>
+              <AppText size="xxsm" weight="semibold" tone="sub">{l('Now', 'Actuel', 'الآن')}</AppText>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Pressable onPress={() => setBaseline((v) => Math.max(0, v - newGoal.step))}>
+                  <AppText size="lg" weight="bold">−</AppText>
                 </Pressable>
-              ))}
+                <AppText size="lg" weight="black" tabular>{baseline}</AppText>
+                <Pressable onPress={() => setBaseline((v) => v + newGoal.step)}>
+                  <AppText size="lg" weight="bold">+</AppText>
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={{ flex: 1, padding: 12, borderRadius: 14, backgroundColor: c.thirdBg, alignItems: 'center', gap: 6 }}>
+              <AppText size="xxsm" weight="semibold" tone="constant">{l('Target', 'Cible', 'الهدف')}</AppText>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Pressable onPress={() => setTarget((v) => Math.max(0, v - newGoal.step))}>
+                  <AppText size="lg" weight="bold">−</AppText>
+                </Pressable>
+                <AppText size="lg" weight="black" tone="constant" tabular>{target}</AppText>
+                <Pressable onPress={() => setTarget((v) => v + newGoal.step)}>
+                  <AppText size="lg" weight="bold">+</AppText>
+                </Pressable>
+              </View>
             </View>
           </View>
 
+          {/* Week Chips */}
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {WEEK_CHOICES.map((w) => {
+              const active = weeks === w;
+              return (
+                <Pressable
+                  key={w}
+                  onPress={() => setWeeks(w)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 9,
+                    borderRadius: RADII.pill,
+                    alignItems: 'center',
+                    backgroundColor: active ? c.constant : c.thirdBg,
+                  }}
+                >
+                  <AppText size="xsm" weight="bold" tone={active ? 'constantT' : 'sub'} tabular>
+                    {w}w
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* Days / week */}
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {([1, 2, 3] as const).map((d) => (
+              <Pressable
+                key={d}
+                onPress={() => setDaysPerWeek(d)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 9,
+                  borderRadius: RADII.pill,
+                  alignItems: 'center',
+                  backgroundColor: daysPerWeek === d ? hexToRgba(c.check, 0.2) : c.thirdBg,
+                }}
+              >
+                <AppText size="xsm" weight="bold" tone={daysPerWeek === d ? 'check' : 'sub'} tabular>
+                  {d}× / w
+                </AppText>
+              </Pressable>
+            ))}
+          </View>
+
           <AppButton
-            title={l('Create Goal', 'Créer l’objectif', 'إنشاء الهدف')}
+            title={l('Save Goal', 'Enregistrer', 'حفظ')}
+            size="lg"
+            pill
             loading={createGoalMutation.isPending}
-            onPress={() => {
-              const base = parseLocaleNumber(baselineStr);
-              const targ = parseLocaleNumber(targetStr);
-              if (base === null || targ === null) return;
+            onPress={() =>
               createGoalMutation.mutate({
                 metricId: newGoal.id,
                 goalUnit: newGoal.unit,
-                baseline: base,
-                target: targ,
-                weeks: Math.max(4, Math.min(24, parseInt(weeksStr, 10) || 8)),
+                baseline,
+                target,
+                weeks,
                 daysPerWeek,
                 minutesPerSession: 40,
-              });
-            }}
+              })
+            }
             fullWidth
           />
         </View>

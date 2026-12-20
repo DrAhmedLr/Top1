@@ -12,14 +12,12 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  calculateExerciseRank,
   formatDuration,
   kgToLbs,
   lbsToKg,
   parseLocaleNumber,
   SUPERSET_COLORS,
   type RankingSex,
-  type RankTier,
   type WeightUnit,
 } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
@@ -27,19 +25,17 @@ import { useAuthStore } from '../../stores/authStore';
 import { useLocale } from '../../i18n/LocaleProvider';
 import { useWorkoutStore, type WorkoutSetType } from '../../stores/workoutStore';
 import { useBumpSpring } from '../../theme/animations';
-import { RANK_SOLID_ACCENT } from '../../theme/rankGradients';
 import { useResponsiveLayout } from '../../theme/useResponsiveLayout';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII, SPACING } from '../../theme/tokens';
 import { impactLight, impactMedium, notifySuccess } from '../../utils/haptics';
-import { playSound } from '../../utils/soundscape';
+import { playSetCompleteTone, playSound } from '../../utils/soundscape';
 import type { MainStackParamList } from '../../navigation/types';
-import { AppButton, AppCard, AppModal, AppText, RankBadge, useAppAlert } from '../ui';
+import { AppButton, AppCard, AppModal, AppText, useAppAlert } from '../ui';
 import { AnimatedCheckFillBackground } from './AnimatedCheckFillBackground';
 import { CableStackGuideModal } from './CableStackGuideModal';
 import { PlateCalcModal } from './PlateCalcModal';
 import { RestTimerModal } from './RestTimerModal';
-import { RpeRirPickerModal } from './RpeRirPickerModal';
 import { MuscleBodygraphSvg, type MuscleRankEntry } from '../rank/MuscleBodygraphSvg';
 
 const SET_TYPE_CYCLE: WorkoutSetType[] = ['normal', 'warmup', 'drop', 'failure'];
@@ -47,10 +43,12 @@ const SUPERSET_GROUPS = ['A', 'B', 'C', 'D'];
 
 function CheckmarkButton({
   checked,
+  setIndex,
   onPress,
   onLongPress,
 }: {
   checked: boolean;
+  setIndex: number;
   onPress: () => void;
   onLongPress: () => void;
 }) {
@@ -61,12 +59,12 @@ function CheckmarkButton({
   return (
     <Pressable
       onPress={() => {
-        bump(1.24);
+        bump(1.22);
         if (!checked) {
           impactMedium();
-          playSound('set_complete_1');
+          playSetCompleteTone(setIndex);
         } else {
-          playSound('tick', 0.35);
+          playSound('tick', 0.3);
         }
         onPress();
       }}
@@ -74,19 +72,68 @@ function CheckmarkButton({
     >
       <Animated.View
         style={{
-          width: 36,
-          height: 36,
-          borderRadius: 10,
+          width: 40,
+          height: 40,
+          borderRadius: 12,
           backgroundColor: checked ? c.check : c.thirdBg,
-          borderBottomWidth: checked ? 3 : 2,
-          borderBottomColor: checked ? c.checkUndertone : 'rgba(0,0,0,0.35)',
           alignItems: 'center',
           justifyContent: 'center',
+          borderWidth: 1,
+          borderColor: checked ? c.check : theme.dark ? hexToRgba('#FFFFFF', 0.08) : hexToRgba('#000000', 0.06),
           transform: [{ scale }],
         }}
       >
-        <Ionicons name="checkmark" size={20} color={checked ? '#0F0A18' : c.subText} />
+        <Ionicons name="checkmark" size={20} color={checked ? '#000000' : c.subText} />
       </Animated.View>
+    </Pressable>
+  );
+}
+
+/**
+ * Inline 1-tap stopwatch pill for timed sets inside ActiveWorkoutSheet.
+ */
+function InlineSetStopwatch({
+  seconds,
+  onUpdateSeconds,
+}: {
+  seconds: number;
+  onUpdateSeconds: (sec: number) => void;
+}) {
+  const { theme } = useTheme();
+  const c = theme.colors;
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    if (!running) return;
+    const start = Date.now() - seconds * 1000;
+    const id = setInterval(() => {
+      onUpdateSeconds(Math.max(1, Math.floor((Date.now() - start) / 1000)));
+    }, 250);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running]);
+
+  return (
+    <Pressable
+      onPress={() => {
+        impactLight();
+        playSound(running ? 'timed_exercise_complete' : 'tick', 0.38);
+        setRunning((r) => !r);
+      }}
+      style={{
+        width: 34,
+        height: 40,
+        borderRadius: 10,
+        backgroundColor: running ? hexToRgba(c.danger, 0.2) : hexToRgba(c.constant, 0.16),
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Ionicons
+        name={running ? 'stop' : 'play'}
+        size={15}
+        color={running ? c.danger : c.constant}
+      />
     </Pressable>
   );
 }
@@ -105,7 +152,6 @@ export function ActiveWorkoutSheet() {
   const patchOnboardingDraft = useAuthStore((s) => s.patchOnboardingDraft);
   const draft = useAuthStore((s) => s.onboardingDraft);
   const unit: WeightUnit = user?.unitWeight ?? draft.unitWeight ?? 'kg';
-  const bwKg = user?.bodyweightKg ?? draft.bodyweightKg ?? 75;
   const sex: RankingSex = user?.rankingSex ?? draft.rankingSex ?? 'Male';
 
   const session = useWorkoutStore((s) => s.session);
@@ -131,6 +177,8 @@ export function ActiveWorkoutSheet() {
   const [reorderOpen, setReorderOpen] = useState(false);
   const [cableGuideOpen, setCableGuideOpen] = useState(false);
   const [showLiveBodygraph, setShowLiveBodygraph] = useState(false);
+  const [menuExId, setMenuExId] = useState<string | null>(null);
+  const [openNotesExIds, setOpenNotesExIds] = useState<Record<string, boolean>>({});
   const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
   const [repDrafts, setRepDrafts] = useState<Record<string, string>>({});
   const [secDrafts, setSecDrafts] = useState<Record<string, string>>({});
@@ -138,12 +186,6 @@ export function ActiveWorkoutSheet() {
     localExId: string;
     setId: string;
     weightKg: number;
-  } | null>(null);
-  const [effortTarget, setEffortTarget] = useState<{
-    localExId: string;
-    setId: string;
-    rpe: number | null;
-    rir: number | null;
   } | null>(null);
 
   useEffect(() => {
@@ -174,12 +216,14 @@ export function ActiveWorkoutSheet() {
     return { setsDone, totalSets, volumeKg };
   }, [session]);
 
+  const sessionProgress = stats.totalSets > 0 ? stats.setsDone / stats.totalSets : 0;
+
   const liveMuscles = useMemo(() => {
     if (!session) return {};
     const map: Record<string, MuscleRankEntry> = {};
     for (const ex of session.exercises) {
       const completedSets = ex.sets.filter((s) => s.isCompleted).length;
-      const tier: RankTier =
+      const tier =
         completedSets >= 4
           ? 'Champion'
           : completedSets >= 2
@@ -193,7 +237,7 @@ export function ActiveWorkoutSheet() {
           tier,
           division: 1,
           rating: completedSets * 200,
-          label: `${tier} I`,
+          label: tier,
           topExerciseName: ex.exerciseName,
           topExerciseId: ex.exerciseId,
           exerciseCount: 1,
@@ -216,20 +260,14 @@ export function ActiveWorkoutSheet() {
 
   if (!session) return null;
 
-  const displayVol =
-    unit === 'lbs'
-      ? `${Math.round(kgToLbs(stats.volumeKg)).toLocaleString()} lbs`
-      : `${Math.round(stats.volumeKg).toLocaleString()} kg`;
+  const menuEx = menuExId ? session.exercises.find((e) => e.id === menuExId) ?? null : null;
+  const menuExIdx = menuEx ? session.exercises.findIndex((e) => e.id === menuEx.id) : -1;
 
   const handleFinish = () => {
     if (session.exercises.length === 0) {
       showAlert({
-        title: l('Add at least one exercise', 'Ajoute au moins un exercice', 'أضف تمريناً واحداً على الأقل'),
-        message: l(
-          'Log at least one exercise before saving your workout.',
-          'Ajoute au moins un exercice avant d’enregistrer ta séance.',
-          'سجّل تمريناً واحداً على الأقل قبل حفظ الجلسة.'
-        ),
+        title: l('Add an exercise', 'Ajoute un exercice', 'أضف تمريناً'),
+        message: l('Log at least one set first.', 'Valide au moins une série.', 'أكمل مجموعة واحدة أولاً.'),
       });
       return;
     }
@@ -241,12 +279,8 @@ export function ActiveWorkoutSheet() {
     );
     if (confirmedCount === 0) {
       showAlert({
-        title: l('Check off at least one set', 'Coche au moins une série', 'حدّد مجموعة واحدة على الأقل'),
-        message: l(
-          'Tap the checkmark next to each set you actually completed. Unchecked planned sets are never saved or turned into records.',
-          'Coche les séries réellement effectuées. Les séries non cochées ne sont jamais enregistrées ni comptées en records.',
-          'اضغط على علامة الصح بجانب كل مجموعة أكملتها فعلياً. المجموعات غير المحددة لا تُحفظ أبداً.'
-        ),
+        title: l('Check a set', 'Coche une série', 'حدّد مجموعة'),
+        message: l('Tap ✓ next to completed sets.', 'Appuie sur ✓ pour valider.', 'اضغط ✓ على المجموعات المكتملة.'),
       });
       return;
     }
@@ -254,7 +288,6 @@ export function ActiveWorkoutSheet() {
     playSound('workout_complete');
     closeSheet();
 
-    // Guest Day-1 workout: stash completed sets and go straight to 3-field account save!
     if (!isAuthenticated) {
       const formattedExercises = session.exercises
         .filter((ex) => ex.sets.some((s) => s.isCompleted && (s.reps > 0 || (s.durationSeconds ?? 0) > 0)))
@@ -276,7 +309,7 @@ export function ActiveWorkoutSheet() {
       patchOnboardingDraft({
         completedGuestWorkout: {
           clientSessionId: session.clientSessionId,
-          title: session.title || 'Day 1 Workout',
+          title: session.title || 'Day 1',
           durationSeconds: Math.max(60, Math.floor((Date.now() - session.startedAt) / 1000)),
           startedAt: new Date(session.startedAt).toISOString(),
           totalSets: stats.setsDone,
@@ -293,14 +326,10 @@ export function ActiveWorkoutSheet() {
 
   const handleDiscard = () => {
     showAlert({
-      title: l('Discard active workout?', 'Annuler la séance en cours ?', 'إلغاء التمرين النشط؟'),
-      message: l(
-        'All logged sets in this session will be removed.',
-        'Toutes les séries saisies dans cette séance seront supprimées.',
-        'سيتم حذف جميع المجموعات المسجلة في هذه الجلسة.'
-      ),
+      title: l('Discard workout?', 'Annuler la séance ?', 'إلغاء التمرين؟'),
+      message: l('Current sets will be cleared.', 'Les séries en cours seront effacées.', 'سيتم حذف المجموعات الحالية.'),
       actions: [
-        { label: l('Keep Lifting', 'Continuer', 'متابعة التمرين'), variant: 'secondary' },
+        { label: l('Keep', 'Continuer', 'متابعة'), variant: 'secondary' },
         { label: l('Discard', 'Supprimer', 'حذف'), variant: 'danger', onPress: () => resetSession() },
       ],
     });
@@ -316,7 +345,7 @@ export function ActiveWorkoutSheet() {
       <View
         style={{
           flex: 1,
-          backgroundColor: theme.dark ? '#07040D' : c.secondBg,
+          backgroundColor: theme.dark ? '#000000' : c.background,
           alignItems: 'center',
           paddingVertical: layout.isDesktop ? 20 : 0,
           paddingHorizontal: layout.isDesktop ? 24 : 0,
@@ -326,440 +355,335 @@ export function ActiveWorkoutSheet() {
           style={{
             flex: 1,
             width: '100%',
-            maxWidth: layout.isDesktop ? 900 : layout.isWide ? 680 : undefined,
+            maxWidth: layout.isDesktop ? 860 : layout.isWide ? 660 : undefined,
             backgroundColor: c.background,
             borderRadius: layout.isDesktop ? RADII.cardLarge : 0,
             borderWidth: layout.isDesktop ? 1 : 0,
-            borderColor: hexToRgba(c.text, 0.12),
+            borderColor: hexToRgba(c.text, 0.08),
             overflow: 'hidden',
-            paddingTop: Math.max(14, insets.top),
+            paddingTop: Math.max(12, insets.top),
           }}
         >
-        {/* Top Bar */}
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: SPACING.std,
-            paddingBottom: 10,
-            borderBottomWidth: 1,
-            borderBottomColor: hexToRgba(c.text, 0.08),
-            gap: 10,
-          }}
-        >
-          <Pressable
-            onPress={closeSheet}
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 12,
-              backgroundColor: c.secondBg,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Ionicons name="chevron-down" size={22} color={c.text} />
-          </Pressable>
-
-          <View style={{ flex: 1 }}>
-            <TextInput
-              value={session.title}
-              onChangeText={setTitle}
-              placeholder={l('Workout Title', 'Titre de la séance', 'عنوان التمرين')}
-              placeholderTextColor={c.subText}
-              style={{
-                color: c.text,
-                fontSize: 17,
-                fontWeight: '800',
-                paddingVertical: 2,
-              }}
-            />
-            <AppText size="xsm" tone="sub" tabular>
-              {formatDuration(elapsedSec)} • {stats.setsDone}/{stats.totalSets} {l('sets', 'séries', 'مجموعات')} • {displayVol}
-            </AppText>
-          </View>
-
-          <Pressable
-            onPress={() => setRestModalVisible(true)}
-            style={{
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              borderRadius: 12,
-              backgroundColor: restRemainingSec > 0 ? hexToRgba(c.constant, 0.2) : c.secondBg,
-              borderWidth: 1,
-              borderColor: restRemainingSec > 0 ? c.constant : c.thirdBg,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 5,
-            }}
-          >
-            <Ionicons
-              name="timer-outline"
-              size={16}
-              color={restRemainingSec > 0 ? c.constant : c.subText}
-            />
-            <AppText
-              size="xsm"
-              weight="bold"
-              tone={restRemainingSec > 0 ? 'constant' : 'default'}
-              tabular
-            >
-              {restRemainingSec > 0 ? formatDuration(restRemainingSec) : l('Rest', 'Repos', 'راحة')}
-            </AppText>
-          </Pressable>
-
-          <AppButton label={l('Finish', 'Terminer', 'إنهاء')} size="sm" variant="check" onPress={handleFinish} />
-        </View>
-
-        {/* Inline Rest Timer Strip */}
-        {restRemainingSec > 0 ? (
+          {/* Minimal Top Bar */}
           <View
             style={{
+              flexDirection: 'row',
+              alignItems: 'center',
               paddingHorizontal: SPACING.std,
-              paddingVertical: 8,
-              backgroundColor: hexToRgba(c.constant, 0.14),
-              borderBottomWidth: 1,
-              borderBottomColor: hexToRgba(c.constant, 0.35),
-              gap: 6,
+              paddingBottom: 10,
+              gap: 10,
             }}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Ionicons name="timer" size={16} color={c.constant} />
-                <AppText size="sm" weight="black" tone="constant" tabular>
-                  {l('Rest', 'Repos', 'راحة')} {formatDuration(restRemainingSec)}
+            <Pressable
+              onPress={closeSheet}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: c.secondBg,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name="chevron-down" size={20} color={c.text} />
+            </Pressable>
+
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <TextInput
+                value={session.title}
+                onChangeText={setTitle}
+                placeholder={l('Workout', 'Séance', 'تمرين')}
+                placeholderTextColor={c.subText}
+                style={{
+                  color: c.text,
+                  fontSize: 16,
+                  fontWeight: '800',
+                  paddingVertical: 1,
+                  minWidth: 0,
+                  width: '100%',
+                }}
+              />
+              <AppText size="xsm" tone="sub" tabular>
+                {formatDuration(elapsedSec)} · {stats.setsDone}/{stats.totalSets}
+              </AppText>
+            </View>
+
+            <Pressable
+              onPress={() => setShowLiveBodygraph((v) => !v)}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: showLiveBodygraph ? hexToRgba(c.constant, 0.2) : c.secondBg,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons
+                name="body-outline"
+                size={17}
+                color={showLiveBodygraph ? c.constant : c.subText}
+              />
+            </Pressable>
+
+            <Pressable
+              onPress={() => setRestModalVisible(true)}
+              style={{
+                paddingHorizontal: 10,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: restRemainingSec > 0 ? hexToRgba(c.constant, 0.2) : c.secondBg,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              <Ionicons
+                name="timer-outline"
+                size={16}
+                color={restRemainingSec > 0 ? c.constant : c.subText}
+              />
+              {restRemainingSec > 0 ? (
+                <AppText size="xsm" weight="bold" tone="constant" tabular>
+                  {formatDuration(restRemainingSec)}
                 </AppText>
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              ) : null}
+            </Pressable>
+
+            <AppButton
+              label={l('Finish', 'Terminer', 'إنهاء')}
+              size="sm"
+              variant="check"
+              pill
+              onPress={handleFinish}
+            />
+          </View>
+
+          {/* Slim Animated Session Progress Bar */}
+          <View style={{ height: 3, backgroundColor: theme.dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)' }}>
+            <View
+              style={{
+                height: '100%',
+                width: `${Math.round(sessionProgress * 100)}%`,
+                backgroundColor: c.check,
+              }}
+            />
+          </View>
+
+          {/* Compact Inline Rest Bar */}
+          {restRemainingSec > 0 ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingHorizontal: SPACING.std,
+                paddingVertical: 8,
+                backgroundColor: hexToRgba(c.constant, 0.12),
+                borderBottomWidth: 1,
+                borderBottomColor: hexToRgba(c.constant, 0.24),
+              }}
+            >
+              <AppText size="sm" weight="black" tone="constant" tabular>
+                {formatDuration(restRemainingSec)}
+              </AppText>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
                 <Pressable
                   onPress={() => adjustRestTimer(-15)}
-                  style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8, backgroundColor: c.secondBg }}
+                  style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADII.pill, backgroundColor: c.secondBg }}
                 >
                   <AppText size="xxsm" weight="bold">-15s</AppText>
                 </Pressable>
                 <Pressable
                   onPress={() => adjustRestTimer(15)}
-                  style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8, backgroundColor: c.secondBg }}
+                  style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADII.pill, backgroundColor: c.secondBg }}
                 >
                   <AppText size="xxsm" weight="bold">+15s</AppText>
                 </Pressable>
                 <Pressable
                   onPress={clearRestTimer}
-                  style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8, backgroundColor: hexToRgba(c.danger, 0.18) }}
+                  style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADII.pill, backgroundColor: hexToRgba(c.danger, 0.18) }}
                 >
-                  <AppText size="xxsm" weight="bold" style={{ color: c.danger }}>{l('Skip', 'Passer', 'تخطي')}</AppText>
-                </Pressable>
-              </View>
-            </View>
-            <View style={{ height: 4, borderRadius: 99, backgroundColor: c.thirdBg, overflow: 'hidden' }}>
-              <View
-                style={{
-                  height: '100%',
-                  width: `${Math.min(100, Math.max(0, (restRemainingSec / Math.max(1, restTimerDurationSec)) * 100))}%`,
-                  backgroundColor: c.constant,
-                }}
-              />
-            </View>
-          </View>
-        ) : null}
-
-        {/* Body */}
-        <ScrollView
-          contentContainerStyle={{
-            padding: SPACING.std,
-            paddingBottom: Math.max(44, insets.bottom + 24),
-            gap: SPACING.std,
-          }}
-        >
-          {/* Live Ongoing Workout Bodygraph & Cable Guide Strip (Liftoff 2.18.1) */}
-          {session.exercises.length > 0 ? (
-            <AppCard style={{ gap: 10, padding: 12 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <Pressable
-                  onPress={() => setShowLiveBodygraph((v) => !v)}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
-                >
-                  <Ionicons name="body-outline" size={16} color={c.constant} />
-                  <AppText size="xsm" weight="black" tone="constant">
-                    {l(
-                      `LIVE SESSION BODYGRAPH (${Object.keys(liveMuscles).length} muscles)`,
-                      `CARTE MUSCULAIRE EN DIRECT (${Object.keys(liveMuscles).length} muscles)`,
-                      `خريطة العضلات المباشرة (${Object.keys(liveMuscles).length} عضلات)`
-                    )}
-                  </AppText>
-                </Pressable>
-                <Pressable
-                  onPress={() => setCableGuideOpen(true)}
-                  style={{
-                    paddingHorizontal: 9,
-                    paddingVertical: 4,
-                    borderRadius: 99,
-                    backgroundColor: c.thirdBg,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                  }}
-                >
-                  <Ionicons name="hardware-chip-outline" size={13} color={c.constant} />
-                  <AppText size="xxsm" weight="bold" tone="constant">
-                    {l('Cable Guide', 'Guide poulie', 'دليل الكابل')}
+                  <AppText size="xxsm" weight="bold" style={{ color: c.danger }}>
+                    {l('Skip', 'Passer', 'تخطي')}
                   </AppText>
                 </Pressable>
               </View>
-              {showLiveBodygraph ? (
-                <View style={{ flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' }}>
-                  <MuscleBodygraphSvg
-                    muscles={liveMuscles}
-                    side="front"
-                    isFemale={sex === 'Female'}
-                    height={118}
-                  />
-                  <MuscleBodygraphSvg
-                    muscles={liveMuscles}
-                    side="back"
-                    isFemale={sex === 'Female'}
-                    height={118}
-                  />
-                </View>
-              ) : null}
-            </AppCard>
+            </View>
           ) : null}
 
-          {session.exercises.length === 0 ? (
-            <AppCard style={{ alignItems: 'center', paddingVertical: 30, gap: 10 }}>
-              <Ionicons name="barbell-outline" size={40} color={c.constant} />
-              <AppText size="lg" weight="black">
-                {l('Ready to Lift', 'Prêt à démarrer', 'جاهز للتمرين')}
-              </AppText>
-              <AppText size="sm" tone="sub" align="center">
-                {l(
-                  'Tap "Add Exercise" below to pick lifts and watch your live strength rank climb.',
-                  'Appuie sur « Ajouter un exercice » ci-dessous pour choisir tes mouvements.',
-                  'اضغط على "إضافة تمرين" بالأسفل لاختيار التمارين.'
-                )}
-              </AppText>
-            </AppCard>
-          ) : (
-            session.exercises.map((ex, exIdx) => {
-              const supIdx = ex.supersetGroup ? SUPERSET_GROUPS.indexOf(ex.supersetGroup) : -1;
-              const supColor = supIdx >= 0 ? SUPERSET_COLORS[supIdx % SUPERSET_COLORS.length] : null;
-              const prevSets = prevSetsMap[ex.exerciseId] ?? [];
+          <ScrollView
+            contentContainerStyle={{
+              padding: SPACING.std,
+              paddingBottom: Math.max(44, insets.bottom + 24),
+              gap: 12,
+            }}
+          >
+            {showLiveBodygraph && session.exercises.length > 0 ? (
+              <AppCard style={{ flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingVertical: 12 }}>
+                <MuscleBodygraphSvg muscles={liveMuscles} side="front" isFemale={sex === 'Female'} height={118} />
+                <MuscleBodygraphSvg muscles={liveMuscles} side="back" isFemale={sex === 'Female'} height={118} />
+              </AppCard>
+            ) : null}
 
-              const standard =
-                ex.maleBaseFactor !== undefined && ex.femaleBaseFactor !== undefined
-                  ? {
-                      maleBaseFactor: ex.maleBaseFactor,
-                      femaleBaseFactor: ex.femaleBaseFactor,
-                      includesBodyweight: ex.includesBodyweight ?? false,
-                    }
-                  : undefined;
+            {session.exercises.length === 0 ? (
+              <AppCard style={{ alignItems: 'center', paddingVertical: 32, gap: 10 }}>
+                <Ionicons name="barbell-outline" size={36} color={c.constant} />
+                <AppText size="lg" weight="bold">
+                  {l('Add an exercise', 'Ajoute un exercice', 'أضف تمريناً')}
+                </AppText>
+              </AppCard>
+            ) : (
+              session.exercises.map((ex) => {
+                const supIdx = ex.supersetGroup ? SUPERSET_GROUPS.indexOf(ex.supersetGroup) : -1;
+                const supColor = supIdx >= 0 ? SUPERSET_COLORS[supIdx % SUPERSET_COLORS.length] : null;
+                const prevSets = prevSetsMap[ex.exerciseId] ?? [];
+                const showNotes = Boolean(openNotesExIds[ex.id] || ex.notes.trim().length > 0);
 
-              let bestRank = calculateExerciseRank({
-                weightKg: 0,
-                reps: 0,
-                bodyweightKg: bwKg,
-                sex,
-                standard,
-              });
-              for (const s of ex.sets) {
-                if (s.setType !== 'warmup' && (s.weightKg > 0 || ex.includesBodyweight) && s.reps > 0) {
-                  const r = calculateExerciseRank({
-                    weightKg: s.weightKg,
-                    reps: s.reps,
-                    bodyweightKg: bwKg,
-                    sex,
-                    standard,
-                  });
-                  if (r.rating > bestRank.rating) bestRank = r;
-                }
-              }
-              const rankColor = RANK_SOLID_ACCENT[bestRank.tier as RankTier] ?? c.constant;
-
-              return (
-                <AppCard
-                  key={ex.id}
-                  glowColor={supColor ?? undefined}
-                  style={{ gap: 10 }}
-                >
-                  {/* Clean Exercise Header (zero third-party raster icons or SR clutter) */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <AppText size="md" weight="xbold" numberOfLines={1}>
-                          {ex.exerciseName}
-                        </AppText>
-                        {ex.supersetGroup ? (
-                          <View
-                            style={{
-                              paddingHorizontal: 7,
-                              paddingVertical: 2,
-                              borderRadius: 6,
-                              backgroundColor: hexToRgba(supColor ?? c.constant, 0.25),
-                            }}
-                          >
-                            <AppText size="xsm" weight="bold" style={{ color: supColor ?? c.constant }}>
-                              SS {ex.supersetGroup}
-                            </AppText>
-                          </View>
+                return (
+                  <AppCard
+                    key={ex.id}
+                    glowColor={supColor ?? undefined}
+                    style={{ gap: 10 }}
+                  >
+                    {/* Clean Minimal Exercise Header */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <AppText size="md" weight="bold" numberOfLines={1}>
+                            {ex.exerciseName}
+                          </AppText>
+                          {ex.supersetGroup ? (
+                            <View
+                              style={{
+                                paddingHorizontal: 6,
+                                paddingVertical: 2,
+                                borderRadius: 6,
+                                backgroundColor: hexToRgba(supColor ?? c.constant, 0.22),
+                              }}
+                            >
+                              <AppText size="xxsm" weight="bold" style={{ color: supColor ?? c.constant }}>
+                                {ex.supersetGroup}
+                              </AppText>
+                            </View>
+                          ) : null}
+                        </View>
+                        {prevSets.length > 0 ? (
+                          <AppText size="xxsm" tone="sub" tabular>
+                            {l('Last', 'Dern.', 'السابق')}:{' '}
+                            {prevSets[0].weightKg <= 0
+                              ? 'BW'
+                              : unit === 'lbs'
+                                ? `${Math.round(kgToLbs(prevSets[0].weightKg))} lbs`
+                                : `${Number(prevSets[0].weightKg.toFixed(1))} kg`}{' '}
+                            × {prevSets[0].durationSeconds ? `${prevSets[0].durationSeconds}s` : prevSets[0].reps}
+                          </AppText>
                         ) : null}
                       </View>
-                      <AppText size="xsm" tone="sub">
-                        {ex.equipment} · {ex.primaryMuscles[0] ?? l('Full Body', 'Corps entier', 'كامل الجسم')}
-                        {prevSets.length > 0
-                          ? ` · ${l('Last', 'Dern.', 'السابق')}: ${
-                              prevSets[0].weightKg <= 0
-                                ? 'BW'
-                                : unit === 'lbs'
-                                  ? `${Math.round(kgToLbs(prevSets[0].weightKg))} lbs`
-                                  : `${Number(prevSets[0].weightKg.toFixed(1))} kg`
-                            } × ${prevSets[0].durationSeconds ? `${prevSets[0].durationSeconds}s` : prevSets[0].reps}`
-                          : ''}
-                      </AppText>
-                    </View>
 
-                    {bestRank.rating > 0 ? (
-                      <RankBadge
-                        tier={bestRank.tier as RankTier}
-                        division={bestRank.division}
-                        size={32}
-                      />
-                    ) : null}
-
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                       <Pressable
                         onPress={() => {
-                          const nextIdx = (supIdx + 1) % (SUPERSET_GROUPS.length + 1);
-                          setExerciseSuperset(
-                            ex.id,
-                            nextIdx === SUPERSET_GROUPS.length ? null : SUPERSET_GROUPS[nextIdx]
-                          );
+                          impactLight();
+                          setMenuExId(ex.id);
                         }}
+                        hitSlop={8}
                         style={{
-                          paddingHorizontal: 7,
-                          paddingVertical: 4,
-                          borderRadius: 8,
+                          width: 34,
+                          height: 34,
+                          borderRadius: 17,
                           backgroundColor: c.thirdBg,
+                          alignItems: 'center',
+                          justifyContent: 'center',
                         }}
                       >
-                        <AppText size="xsm" weight="bold" tone="sub">
-                          SS
-                        </AppText>
-                      </Pressable>
-                      {exIdx > 0 ? (
-                        <Pressable onPress={() => moveExercise(ex.id, -1)} hitSlop={6}>
-                          <Ionicons name="arrow-up" size={15} color={c.subText} />
-                        </Pressable>
-                      ) : null}
-                      {exIdx < session.exercises.length - 1 ? (
-                        <Pressable onPress={() => moveExercise(ex.id, 1)} hitSlop={6}>
-                          <Ionicons name="arrow-down" size={15} color={c.subText} />
-                        </Pressable>
-                      ) : null}
-                      <Pressable onPress={() => removeExercise(ex.id)} hitSlop={6}>
-                        <Ionicons name="trash-outline" size={16} color={c.danger} />
+                        <Ionicons name="ellipsis-horizontal" size={18} color={c.subText} />
                       </Pressable>
                     </View>
-                  </View>
 
-                  {/* Set Column Headers */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}>
-                    <AppText size="xsm" weight="bold" tone="sub" style={{ width: 32, textAlign: 'center' }}>
-                      {l('SET', 'SÉR', 'مج')}
-                    </AppText>
-                    <AppText size="xsm" weight="bold" tone="sub" style={{ flex: 1, textAlign: 'center' }}>
-                      {ex.trackingMode === 'seconds'
-                        ? `${unit.toUpperCase()} (${l('OPT', 'OPT', 'اختياري')})`
-                        : unit.toUpperCase()}
-                    </AppText>
-                    <AppText
-                      size="xsm"
-                      weight="bold"
-                      tone="sub"
-                      style={{ width: ex.trackingMode === 'seconds' ? 58 : 71, textAlign: 'center' }}
-                    >
-                      {ex.trackingMode === 'seconds'
-                        ? l('SEC', 'SEC', 'ث')
-                        : l('REPS', 'RÉPS', 'تكرار')}
-                    </AppText>
-                    <AppText size="xsm" weight="bold" tone="sub" style={{ width: 48, textAlign: 'center' }}>
-                      {l('RPE', 'RPE', 'جهد')}
-                    </AppText>
-                    <AppText size="xsm" weight="bold" tone="sub" style={{ width: 36, textAlign: 'center' }}>
-                      ✓
-                    </AppText>
-                  </View>
+                    {/* Clean Set Column Headers (NO RPE column — RPE lives on Home!) */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 }}>
+                      <AppText size="xxsm" weight="bold" tone="sub" style={{ width: 34, textAlign: 'center' }}>
+                        {l('Set', 'Sér.', 'مج')}
+                      </AppText>
+                      <AppText size="xxsm" weight="bold" tone="sub" style={{ flex: 1, textAlign: 'center' }}>
+                        {unit.toUpperCase()}
+                      </AppText>
+                      <AppText size="xxsm" weight="bold" tone="sub" style={{ flex: 1, textAlign: 'center' }}>
+                        {ex.trackingMode === 'seconds' ? l('Sec', 'Sec', 'ث') : l('Reps', 'Rép.', 'تكرار')}
+                      </AppText>
+                      <View style={{ width: 40, alignItems: 'center' }}>
+                        <Ionicons name="checkmark" size={14} color={c.subText} />
+                      </View>
+                    </View>
 
-                  {/* Set Rows with 250ms Fluid Green Wave Fill */}
-                  {ex.sets.map((s, sIdx) => {
-                    const displayWeight =
-                      unit === 'lbs'
-                        ? String(Math.round(kgToLbs(s.weightKg) * 2) / 2)
-                        : String(Number(s.weightKg.toFixed(1)));
-                    const typeBadge =
-                      s.setType === 'warmup'
-                        ? 'W'
-                        : s.setType === 'drop'
-                          ? 'D'
-                          : s.setType === 'failure'
-                            ? 'F'
-                            : String(sIdx + 1);
-                    const typeColor =
-                      s.setType === 'warmup'
-                        ? c.warning
-                        : s.setType === 'drop'
-                          ? c.constant
-                          : s.setType === 'failure'
-                            ? c.danger
-                            : c.text;
+                    {/* Spacious Tactile Set Rows */}
+                    {ex.sets.map((s, sIdx) => {
+                      const displayWeight =
+                        unit === 'lbs'
+                          ? String(Math.round(kgToLbs(s.weightKg) * 2) / 2)
+                          : String(Number(s.weightKg.toFixed(1)));
+                      const typeBadge =
+                        s.setType === 'warmup'
+                          ? 'W'
+                          : s.setType === 'drop'
+                            ? 'D'
+                            : s.setType === 'failure'
+                              ? 'F'
+                              : String(sIdx + 1);
+                      const typeColor =
+                        s.setType === 'warmup'
+                          ? c.warning
+                          : s.setType === 'drop'
+                            ? c.constant
+                            : s.setType === 'failure'
+                              ? c.danger
+                              : c.text;
 
-                    return (
-                      <View
-                        key={s.id}
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 6,
-                          paddingVertical: 6,
-                          paddingHorizontal: 4,
-                          borderRadius: 12,
-                          overflow: 'hidden',
-                          backgroundColor: hexToRgba(c.thirdBg, 0.38),
-                        }}
-                      >
-                        <AnimatedCheckFillBackground
-                          checked={s.isCompleted}
-                          backgroundColor={hexToRgba(c.check, 0.22)}
-                        />
-
-                        <Pressable
-                          onPress={() => {
-                            const next =
-                              SET_TYPE_CYCLE[
-                                (SET_TYPE_CYCLE.indexOf(s.setType) + 1) % SET_TYPE_CYCLE.length
-                              ];
-                            updateSet(ex.id, s.id, { setType: next });
-                          }}
+                      return (
+                        <View
+                          key={s.id}
                           style={{
-                            width: 32,
-                            height: 36,
-                            borderRadius: 9,
-                            backgroundColor: c.thirdBg,
+                            flexDirection: 'row',
                             alignItems: 'center',
-                            justifyContent: 'center',
+                            gap: 8,
+                            paddingVertical: 5,
+                            paddingHorizontal: 4,
+                            borderRadius: 12,
+                            overflow: 'hidden',
+                            backgroundColor: hexToRgba(c.thirdBg, 0.36),
                           }}
                         >
-                          <AppText size="xsm" weight="black" style={{ color: typeColor }}>
-                            {typeBadge}
-                          </AppText>
-                        </Pressable>
+                          <AnimatedCheckFillBackground
+                            checked={s.isCompleted}
+                            backgroundColor={hexToRgba(c.check, 0.2)}
+                          />
 
-                        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Pressable
+                            onPress={() => {
+                              const next =
+                                SET_TYPE_CYCLE[
+                                  (SET_TYPE_CYCLE.indexOf(s.setType) + 1) % SET_TYPE_CYCLE.length
+                                ];
+                              updateSet(ex.id, s.id, { setType: next });
+                            }}
+                            style={{
+                              width: 34,
+                              height: 40,
+                              borderRadius: 10,
+                              backgroundColor: c.thirdBg,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <AppText size="xsm" weight="black" style={{ color: typeColor }}>
+                              {typeBadge}
+                            </AppText>
+                          </Pressable>
+
                           <TextInput
                             keyboardType="decimal-pad"
                             value={weightDrafts[s.id] !== undefined ? weightDrafts[s.id] : displayWeight}
                             onChangeText={(txt) => {
-                              // Accept both comma and dot decimals (e.g. "82,5" -> 82.5, never 825!)
                               const cleaned = txt.replace(/[^0-9.,]/g, '');
                               setWeightDrafts((prev) => ({ ...prev, [s.id]: cleaned }));
                               if (cleaned === '') {
@@ -782,354 +706,383 @@ export function ActiveWorkoutSheet() {
                             }}
                             style={{
                               flex: 1,
-                              height: 36,
-                              borderRadius: 9,
+                              minWidth: 0,
+                              width: '100%',
+                              height: 40,
+                              borderRadius: 10,
                               backgroundColor: c.thirdBg,
                               color: c.text,
                               textAlign: 'center',
                               fontWeight: '700',
-                              fontSize: 14,
+                              fontSize: 15,
                             }}
                           />
-                          <Pressable
-                            onPress={() =>
-                              setPlateTarget({
-                                localExId: ex.id,
-                                setId: s.id,
-                                weightKg: s.weightKg,
-                              })
-                            }
-                            style={{
-                              width: 28,
-                              height: 36,
-                              borderRadius: 8,
-                              backgroundColor: c.thirdBg,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <Ionicons name="disc-outline" size={15} color={c.constant} />
-                          </Pressable>
+
+                          {ex.trackingMode === 'seconds' ? (
+                            <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                              <TextInput
+                                keyboardType="number-pad"
+                                value={
+                                  secDrafts[s.id] !== undefined
+                                    ? secDrafts[s.id]
+                                    : String(s.durationSeconds ?? 0)
+                                }
+                                onChangeText={(txt) => {
+                                  const cleaned = txt.replace(/[^0-9]/g, '');
+                                  setSecDrafts((prev) => ({ ...prev, [s.id]: cleaned }));
+                                  if (cleaned === '') {
+                                    updateSet(ex.id, s.id, { durationSeconds: 0, reps: 0 });
+                                    return;
+                                  }
+                                  const parsed = parseInt(cleaned, 10);
+                                  if (Number.isFinite(parsed) && parsed >= 0) {
+                                    updateSet(ex.id, s.id, { durationSeconds: parsed, reps: 0 });
+                                  }
+                                }}
+                                onBlur={() => {
+                                  setSecDrafts((prev) => {
+                                    const next = { ...prev };
+                                    delete next[s.id];
+                                    return next;
+                                  });
+                                }}
+                                style={{
+                                  flex: 1,
+                                  minWidth: 0,
+                                  width: '100%',
+                                  height: 40,
+                                  borderRadius: 10,
+                                  backgroundColor: c.thirdBg,
+                                  color: c.text,
+                                  textAlign: 'center',
+                                  fontWeight: '700',
+                                  fontSize: 15,
+                                }}
+                              />
+                              <InlineSetStopwatch
+                                seconds={s.durationSeconds ?? 0}
+                                onUpdateSeconds={(sec) =>
+                                  updateSet(ex.id, s.id, { durationSeconds: sec, reps: 0 })
+                                }
+                              />
+                            </View>
+                          ) : (
+                            <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                              <TextInput
+                                keyboardType="number-pad"
+                                value={repDrafts[s.id] !== undefined ? repDrafts[s.id] : String(s.reps)}
+                                onChangeText={(txt) => {
+                                  const cleaned = txt.replace(/[^0-9]/g, '');
+                                  setRepDrafts((prev) => ({ ...prev, [s.id]: cleaned }));
+                                  if (cleaned === '') {
+                                    updateSet(ex.id, s.id, { reps: 0 });
+                                    return;
+                                  }
+                                  const parsed = parseInt(cleaned, 10);
+                                  if (Number.isFinite(parsed) && parsed >= 0) {
+                                    updateSet(ex.id, s.id, { reps: parsed });
+                                  }
+                                }}
+                                onBlur={() => {
+                                  setRepDrafts((prev) => {
+                                    const next = { ...prev };
+                                    delete next[s.id];
+                                    return next;
+                                  });
+                                }}
+                                style={{
+                                  flex: 1,
+                                  minWidth: 0,
+                                  width: '100%',
+                                  height: 40,
+                                  borderRadius: 10,
+                                  backgroundColor: c.thirdBg,
+                                  color: c.text,
+                                  textAlign: 'center',
+                                  fontWeight: '700',
+                                  fontSize: 15,
+                                }}
+                              />
+                              <Pressable
+                                onPress={() => {
+                                  impactLight();
+                                  playSound('ruler_tick', 0.3);
+                                  updateSet(ex.id, s.id, { reps: Math.min(200, s.reps + 1) });
+                                }}
+                                style={{
+                                  width: 30,
+                                  height: 40,
+                                  borderRadius: 10,
+                                  backgroundColor: c.thirdBg,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <AppText size="xxsm" weight="black" tone="constant">+1</AppText>
+                              </Pressable>
+                            </View>
+                          )}
+
+                          <CheckmarkButton
+                            checked={s.isCompleted}
+                            setIndex={sIdx}
+                            onPress={() => toggleSetComplete(ex.id, s.id)}
+                            onLongPress={() => deleteSet(ex.id, s.id)}
+                          />
                         </View>
+                      );
+                    })}
 
-                        {ex.trackingMode === 'seconds' ? (
-                          <TextInput
-                            keyboardType="number-pad"
-                            value={
-                              secDrafts[s.id] !== undefined
-                                ? secDrafts[s.id]
-                                : String(s.durationSeconds ?? 0)
-                            }
-                            onChangeText={(txt) => {
-                              const cleaned = txt.replace(/[^0-9]/g, '');
-                              setSecDrafts((prev) => ({ ...prev, [s.id]: cleaned }));
-                              if (cleaned === '') {
-                                updateSet(ex.id, s.id, { durationSeconds: 0, reps: 0 });
-                                return;
-                              }
-                              const parsed = parseInt(cleaned, 10);
-                              if (Number.isFinite(parsed) && parsed >= 0) {
-                                updateSet(ex.id, s.id, { durationSeconds: parsed, reps: 0 });
-                              }
-                            }}
-                            onBlur={() => {
-                              setSecDrafts((prev) => {
-                                const next = { ...prev };
-                                delete next[s.id];
-                                return next;
-                              });
-                            }}
-                            style={{
-                              width: 58,
-                              height: 36,
-                              borderRadius: 9,
-                              backgroundColor: c.thirdBg,
-                              color: c.text,
-                              textAlign: 'center',
-                              fontWeight: '700',
-                              fontSize: 14,
-                            }}
-                          />
-                        ) : (
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                            <TextInput
-                              keyboardType="number-pad"
-                              value={repDrafts[s.id] !== undefined ? repDrafts[s.id] : String(s.reps)}
-                              onChangeText={(txt) => {
-                                const cleaned = txt.replace(/[^0-9]/g, '');
-                                setRepDrafts((prev) => ({ ...prev, [s.id]: cleaned }));
-                                if (cleaned === '') {
-                                  updateSet(ex.id, s.id, { reps: 0 });
-                                  return;
-                                }
-                                const parsed = parseInt(cleaned, 10);
-                                if (Number.isFinite(parsed) && parsed >= 0) {
-                                  updateSet(ex.id, s.id, { reps: parsed });
-                                }
-                              }}
-                              onBlur={() => {
-                                setRepDrafts((prev) => {
-                                  const next = { ...prev };
-                                  delete next[s.id];
-                                  return next;
-                                });
-                              }}
-                              style={{
-                                width: 46,
-                                height: 36,
-                                borderRadius: 9,
-                                backgroundColor: c.thirdBg,
-                                color: c.text,
-                                textAlign: 'center',
-                                fontWeight: '700',
-                                fontSize: 14,
-                              }}
-                            />
-                            <Pressable
-                              onPress={() => {
-                                impactLight();
-                                updateSet(ex.id, s.id, { reps: Math.min(200, s.reps + 1) });
-                              }}
-                              style={{
-                                width: 22,
-                                height: 36,
-                                borderRadius: 7,
-                                backgroundColor: c.thirdBg,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <AppText size="xxsm" weight="black" tone="constant">
-                                +1
-                              </AppText>
-                            </Pressable>
-                          </View>
-                        )}
+                    {showNotes ? (
+                      <TextInput
+                        value={ex.notes}
+                        onChangeText={(txt) => setExerciseNotes(ex.id, txt)}
+                        placeholder={l('Notes...', 'Notes...', 'ملاحظات...')}
+                        placeholderTextColor={c.subText}
+                        style={{
+                          height: 36,
+                          borderRadius: 10,
+                          paddingHorizontal: 10,
+                          backgroundColor: hexToRgba(c.thirdBg, 0.6),
+                          color: c.text,
+                          fontSize: 13,
+                        }}
+                      />
+                    ) : null}
 
-                        <Pressable
-                          onPress={() =>
-                            setEffortTarget({
-                              localExId: ex.id,
-                              setId: s.id,
-                              rpe: s.rpe,
-                              rir: s.rir,
-                            })
-                          }
-                          style={{
-                            width: 48,
-                            height: 36,
-                            borderRadius: 9,
-                            backgroundColor: c.thirdBg,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <AppText size="xsm" weight="bold" tone={s.rpe !== null ? 'constant' : 'sub'}>
-                            {s.rpe !== null ? `@${s.rpe}` : '—'}
-                          </AppText>
-                        </Pressable>
-
-                        <CheckmarkButton
-                          checked={s.isCompleted}
-                          onPress={() => toggleSetComplete(ex.id, s.id)}
-                          onLongPress={() => deleteSet(ex.id, s.id)}
-                        />
-                      </View>
-                    );
-                  })}
-
-                  <TextInput
-                    value={ex.notes}
-                    onChangeText={(txt) => setExerciseNotes(ex.id, txt)}
-                    placeholder={l(
-                      'Add exercise cue, seat pin, or tempo note...',
-                      'Ajoute une consigne, un réglage ou un tempo...',
-                      'أضف ملاحظة فنية أو إعداد الجهاز...'
-                    )}
-                    placeholderTextColor={c.subText}
-                    style={{
-                      height: 34,
-                      borderRadius: 9,
-                      paddingHorizontal: 10,
-                      backgroundColor: hexToRgba(c.thirdBg, 0.65),
-                      color: c.text,
-                      fontSize: 12,
-                    }}
-                  />
-
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
                     <AppButton
                       label={l('+ Add Set', '+ Série', '+ مجموعة')}
                       variant="secondary"
                       size="sm"
+                      pill
                       onPress={() => addSet(ex.id)}
-                      style={{ flex: 1 }}
+                      fullWidth
                     />
-                    {ex.sets.length > 1 ? (
-                      <AppButton
-                        label={l('Remove Last', 'Retirer la dernière', 'حذف الأخيرة')}
-                        variant="ghost"
-                        size="sm"
-                        onPress={() => deleteSet(ex.id, ex.sets[ex.sets.length - 1].id)}
-                      />
-                    ) : null}
-                  </View>
-                </AppCard>
-              );
-            })
-          )}
+                  </AppCard>
+                );
+              })
+            )}
 
-          {/* Action buttons */}
-          <View style={{ gap: 10, marginTop: 4 }}>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              {isAuthenticated ? (
-                <AppButton
-                  label={l('+ Add Exercise', '+ Ajouter un exercice', '+ إضافة تمرين')}
-                  variant="secondary"
-                  onPress={() => {
-                    closeSheet();
-                    navigation.navigate('ExerciseLibrary', { mode: 'addToWorkout' });
-                  }}
-                  style={{ flex: 1.4 }}
-                />
-              ) : null}
-              {session.exercises.length > 1 ? (
-                <AppButton
-                  label={l('Reorder', 'Réorganiser', 'إعادة ترتيب')}
-                  variant="secondary"
-                  onPress={() => {
-                    impactLight();
-                    playSound('tick', 0.4);
-                    setReorderOpen(true);
-                  }}
-                  style={{ flex: 1 }}
-                />
-              ) : null}
-            </View>
-            <AppButton
-              label={l('Discard Workout', 'Annuler la séance', 'إلغاء التمرين')}
-              variant="ghost"
-              onPress={handleDiscard}
-              fullWidth
-            />
-          </View>
-        </ScrollView>
-
-        {/* Reorder Exercises Modal */}
-        <AppModal
-          visible={reorderOpen}
-          onClose={() => setReorderOpen(false)}
-          title={l('Reorder Exercises', 'Réorganiser les exercices', 'إعادة ترتيب التمارين')}
-          subtitle={l(
-            'Move exercises up or down in your active session',
-            'Déplace les exercices vers le haut ou le bas',
-            'حرّك التمارين لأعلى أو لأسفل في الجلسة الحالية'
-          )}
-        >
-          <View style={{ gap: 8 }}>
-            {session.exercises.map((ex, idx) => (
-              <View
-                key={ex.id}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  padding: 10,
-                  borderRadius: 12,
-                  backgroundColor: c.thirdBg,
-                }}
-              >
-                <AppText size="sm" weight="black" tone="constant" style={{ width: 22 }} tabular>
-                  {idx + 1}.
-                </AppText>
-                <View style={{ flex: 1 }}>
-                  <AppText size="sm" weight="bold" numberOfLines={1}>
-                    {ex.exerciseName}
-                  </AppText>
-                  <AppText size="xxsm" tone="sub">
-                    {ex.sets.length} {l('sets', 'séries', 'مجموعات')} • {ex.equipment}
-                  </AppText>
-                </View>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  <Pressable
-                    disabled={idx === 0}
+            <View style={{ gap: 8, marginTop: 4 }}>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                {isAuthenticated ? (
+                  <AppButton
+                    label={l('+ Exercise', '+ Exercice', '+ تمرين')}
+                    variant="secondary"
+                    pill
                     onPress={() => {
-                      impactLight();
-                      playSound('tick', 0.4);
-                      moveExercise(ex.id, -1);
+                      closeSheet();
+                      navigation.navigate('ExerciseLibrary', { mode: 'addToWorkout' });
                     }}
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 9,
-                      backgroundColor: c.secondBg,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      opacity: idx === 0 ? 0.35 : 1,
-                    }}
-                  >
-                    <Ionicons name="arrow-up" size={16} color={c.text} />
-                  </Pressable>
-                  <Pressable
-                    disabled={idx === session.exercises.length - 1}
-                    onPress={() => {
-                      impactLight();
-                      playSound('tick', 0.4);
-                      moveExercise(ex.id, 1);
-                    }}
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 9,
-                      backgroundColor: c.secondBg,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      opacity: idx === session.exercises.length - 1 ? 0.35 : 1,
-                    }}
-                  >
-                    <Ionicons name="arrow-down" size={16} color={c.text} />
-                  </Pressable>
-                </View>
+                    style={{ flex: 1 }}
+                  />
+                ) : null}
+                {session.exercises.length > 1 ? (
+                  <AppButton
+                    label={l('Reorder', 'Réorganiser', 'ترتيب')}
+                    variant="secondary"
+                    pill
+                    onPress={() => setReorderOpen(true)}
+                    style={{ flex: 1 }}
+                  />
+                ) : null}
               </View>
-            ))}
-            <AppButton label={l('Done Reordering', 'Terminer', 'تم')} onPress={() => setReorderOpen(false)} fullWidth />
-          </View>
-        </AppModal>
+              <AppButton
+                label={l('Discard', 'Annuler', 'إلغاء')}
+                variant="ghost"
+                onPress={handleDiscard}
+                fullWidth
+              />
+            </View>
+          </ScrollView>
 
-        <RestTimerModal
-          visible={restModalVisible}
-          onClose={() => setRestModalVisible(false)}
-        />
+          {/* Clean Exercise ••• Action Sheet */}
+          <AppModal
+            visible={Boolean(menuEx)}
+            onClose={() => setMenuExId(null)}
+            title={menuEx?.exerciseName}
+          >
+            {menuEx ? (
+              <View style={{ gap: 8 }}>
+                <AppButton
+                  label={l('Plate Calculator', 'Calculateur disques', 'حاسبة الأوزان')}
+                  variant="secondary"
+                  fullWidth
+                  onPress={() => {
+                    const first = menuEx.sets[0];
+                    setMenuExId(null);
+                    if (first) {
+                      setPlateTarget({
+                        localExId: menuEx.id,
+                        setId: first.id,
+                        weightKg: first.weightKg,
+                      });
+                    }
+                  }}
+                />
+                <AppButton
+                  label={l('Cable Guide', 'Guide poulie', 'دليل الكابل')}
+                  variant="secondary"
+                  fullWidth
+                  onPress={() => {
+                    setMenuExId(null);
+                    setCableGuideOpen(true);
+                  }}
+                />
+                <AppButton
+                  label={
+                    menuEx.supersetGroup
+                      ? `${l('Superset', 'Superset', 'سوبر سيت')}: ${menuEx.supersetGroup}`
+                      : l('Add Superset', 'Ajouter superset', 'سوبر سيت')
+                  }
+                  variant="secondary"
+                  fullWidth
+                  onPress={() => {
+                    const supIdx = menuEx.supersetGroup ? SUPERSET_GROUPS.indexOf(menuEx.supersetGroup) : -1;
+                    const nextIdx = (supIdx + 1) % (SUPERSET_GROUPS.length + 1);
+                    setExerciseSuperset(
+                      menuEx.id,
+                      nextIdx === SUPERSET_GROUPS.length ? null : SUPERSET_GROUPS[nextIdx]
+                    );
+                  }}
+                />
+                <AppButton
+                  label={l('Add Note', 'Ajouter une note', 'إضافة ملاحظة')}
+                  variant="secondary"
+                  fullWidth
+                  onPress={() => {
+                    setOpenNotesExIds((prev) => ({ ...prev, [menuEx.id]: true }));
+                    setMenuExId(null);
+                  }}
+                />
+                {menuExIdx > 0 ? (
+                  <AppButton
+                    label={l('Move Up', 'Monter', 'تحريك لأعلى')}
+                    variant="secondary"
+                    fullWidth
+                    onPress={() => {
+                      moveExercise(menuEx.id, -1);
+                      setMenuExId(null);
+                    }}
+                  />
+                ) : null}
+                {menuExIdx >= 0 && menuExIdx < session.exercises.length - 1 ? (
+                  <AppButton
+                    label={l('Move Down', 'Descendre', 'تحريك لأسفل')}
+                    variant="secondary"
+                    fullWidth
+                    onPress={() => {
+                      moveExercise(menuEx.id, 1);
+                      setMenuExId(null);
+                    }}
+                  />
+                ) : null}
+                {menuEx.sets.length > 1 ? (
+                  <AppButton
+                    label={l('Remove Last Set', 'Retirer dernière série', 'حذف آخر مجموعة')}
+                    variant="secondary"
+                    fullWidth
+                    onPress={() => {
+                      deleteSet(menuEx.id, menuEx.sets[menuEx.sets.length - 1].id);
+                      setMenuExId(null);
+                    }}
+                  />
+                ) : null}
+                <AppButton
+                  label={l('Remove Exercise', 'Supprimer', 'حذف التمرين')}
+                  variant="danger"
+                  fullWidth
+                  onPress={() => {
+                    removeExercise(menuEx.id);
+                    setMenuExId(null);
+                  }}
+                />
+              </View>
+            ) : null}
+          </AppModal>
 
-        <CableStackGuideModal
-          visible={cableGuideOpen}
-          onClose={() => setCableGuideOpen(false)}
-          unit={unit}
-        />
+          {/* Reorder Modal */}
+          <AppModal
+            visible={reorderOpen}
+            onClose={() => setReorderOpen(false)}
+            title={l('Reorder', 'Réorganiser', 'ترتيب')}
+          >
+            <View style={{ gap: 8 }}>
+              {session.exercises.map((ex, idx) => (
+                <View
+                  key={ex.id}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: 10,
+                    borderRadius: 12,
+                    backgroundColor: c.thirdBg,
+                  }}
+                >
+                  <AppText size="sm" weight="bold" style={{ flex: 1 }} numberOfLines={1}>
+                    {idx + 1}. {ex.exerciseName}
+                  </AppText>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <Pressable
+                      disabled={idx === 0}
+                      onPress={() => moveExercise(ex.id, -1)}
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 10,
+                        backgroundColor: c.secondBg,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        opacity: idx === 0 ? 0.3 : 1,
+                      }}
+                    >
+                      <Ionicons name="arrow-up" size={15} color={c.text} />
+                    </Pressable>
+                    <Pressable
+                      disabled={idx === session.exercises.length - 1}
+                      onPress={() => moveExercise(ex.id, 1)}
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 10,
+                        backgroundColor: c.secondBg,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        opacity: idx === session.exercises.length - 1 ? 0.3 : 1,
+                      }}
+                    >
+                      <Ionicons name="arrow-down" size={15} color={c.text} />
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+              <AppButton label={l('Done', 'Terminé', 'تم')} onPress={() => setReorderOpen(false)} fullWidth pill />
+            </View>
+          </AppModal>
 
-        {plateTarget ? (
-          <PlateCalcModal
-            visible
-            onClose={() => setPlateTarget(null)}
-            initialWeightKg={plateTarget.weightKg}
-            defaultUnit={unit}
-            onApplyWeightKg={(weightKg) =>
-              updateSet(plateTarget.localExId, plateTarget.setId, { weightKg })
-            }
+          <RestTimerModal
+            visible={restModalVisible}
+            onClose={() => setRestModalVisible(false)}
           />
-        ) : null}
 
-        {effortTarget ? (
-          <RpeRirPickerModal
-            visible
-            onClose={() => setEffortTarget(null)}
-            initialRpe={effortTarget.rpe}
-            initialRir={effortTarget.rir}
-            onSave={(rpe, rir) =>
-              updateSet(effortTarget.localExId, effortTarget.setId, { rpe, rir })
-            }
+          <CableStackGuideModal
+            visible={cableGuideOpen}
+            onClose={() => setCableGuideOpen(false)}
+            unit={unit}
           />
-        ) : null}
+
+          {plateTarget ? (
+            <PlateCalcModal
+              visible
+              onClose={() => setPlateTarget(null)}
+              initialWeightKg={plateTarget.weightKg}
+              defaultUnit={unit}
+              onApplyWeightKg={(weightKg) =>
+                updateSet(plateTarget.localExId, plateTarget.setId, { weightKg })
+              }
+            />
+          ) : null}
         </View>
       </View>
     </Modal>

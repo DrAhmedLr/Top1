@@ -139,6 +139,8 @@ export const top1Router = router({
       daysSince: number;
       protocol: string;
       due: boolean;
+      derivation: MeasurementDetails['derivation'] | null;
+      bodyWeightKg: number;
     } | null = null;
     for (const metricId of candidateMetricIds) {
       const mDef = metrics.find((m) => m.id === metricId);
@@ -160,6 +162,8 @@ export const top1Router = router({
         daysSince,
         protocol: mDef.protocol || 'Repeat under the same form, bodyweight, and rest conditions.',
         due: daysSince >= 14,
+        derivation: t1.details[metricId]?.derivation ?? null,
+        bodyWeightKg: t1.details[metricId]?.derivation?.bodyWeightKg ?? t1.profile.weight ?? ctx.user.bodyweightKg,
       };
       if (!retestPrompt || (cand.due && !retestPrompt.due) || (cand.due === retestPrompt.due && cand.daysSince > retestPrompt.daysSince)) {
         retestPrompt = cand;
@@ -295,6 +299,8 @@ export const top1Router = router({
             measuredAt: detail?.measuredAt ?? null,
             method: detail?.method ?? null,
             exerciseMode: detail?.exerciseMode ?? null,
+            derivation: detail?.derivation ?? null,
+            bodyWeightKg: t1.profile.weight ?? ctx.user.bodyweightKg,
             eligibility: elig,
             progress: prog,
             badge: topPercentToBadge(prog?.modelTopPercent ?? null),
@@ -327,7 +333,12 @@ export const top1Router = router({
       }
       const rows = t1.observations
         .filter((o) => o.metricId === input.metricId && !o.cleared && o.value !== null)
-        .reverse();
+        .reverse()
+        .map((o) => ({
+          ...o,
+          derivation: o.derivation ?? null,
+          bodyWeightKg: o.derivation?.bodyWeightKg ?? t1.profile.weight ?? ctx.user.bodyweightKg,
+        }));
       return { metric, history: rows };
     }),
 

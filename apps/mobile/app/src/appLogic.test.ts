@@ -46,9 +46,14 @@ import { useAuthStore } from './stores/authStore';
 import { useWorkoutStore } from './stores/workoutStore';
 import { APP_THEMES } from './theme/themes';
 import {
+  formatCalendarDateLabel,
+  formatHumanBenchmarkValue,
+  formatHumanNextDelta,
   formatNextMilestoneDelta,
   formatStandingHeadline,
+  inferSilentMethod,
   isPublishedCohortMetric,
+  percentToVisualSpec,
 } from './utils/tierPresentation';
 import {
   buildFunnelPayloadIfConsented,
@@ -94,6 +99,75 @@ describe('@apexlift/app core logic', () => {
     ).toBe('-1.5 min faster to reach Top 20%');
 
     expect(APP_THEMES.map((t) => t.id)).toEqual(['theme_dark', 'theme_light']);
+  });
+
+  it('formats human lift values, times, silent methods, calendar labels, and percentage ring specs', () => {
+    const pick = (en: string) => en;
+
+    // Percentage ring spec
+    expect(percentToVisualSpec(null).compactLabel).toBe('—');
+    expect(percentToVisualSpec(12.4).fullLabel).toBe('Top 12%');
+    expect(percentToVisualSpec(4.5).fullLabel).toBe('Top 4.5%');
+    expect(percentToVisualSpec(0.1).progress).toBe(1);
+    expect(percentToVisualSpec(1).progress).toBeGreaterThan(percentToVisualSpec(10).progress);
+
+    // Human lift display (NEVER x BW)
+    expect(
+      formatHumanBenchmarkValue({
+        metricId: 'bench_1rm',
+        value: 1.32,
+        unit: '× BW',
+        unitWeight: 'kg',
+        bodyWeightKg: 75,
+        derivation: { formula: 'epley_ratio_v1', inputs: [85, 5], bodyWeightKg: 75 },
+      })
+    ).toBe('85 kg × 5');
+    expect(
+      formatHumanBenchmarkValue({
+        metricId: 'pullup_1rm',
+        value: 0.4,
+        unit: '× BW added',
+        unitWeight: 'kg',
+        bodyWeightKg: 75,
+        derivation: { formula: 'pullup_ratio_v1', inputs: [20, 5], bodyWeightKg: 75 },
+      })
+    ).toBe('+20 kg × 5');
+
+    // Run 5K formatted as MM:SS
+    expect(
+      formatHumanBenchmarkValue({
+        metricId: 'run_5k',
+        value: 24.5,
+        unit: 'min',
+        unitWeight: 'kg',
+        bodyWeightKg: 75,
+      })
+    ).toBe('24:30');
+
+    // Human next delta
+    expect(
+      formatHumanNextDelta({
+        metricId: 'bench_1rm',
+        progress: { next: { tier: 10, value: 1.25, delta: 0.1 } },
+        unit: '× BW',
+        unitWeight: 'kg',
+        bodyWeightKg: 80,
+        currentLoadKg: 80,
+        currentReps: 5,
+        l: pick,
+      })
+    ).toContain('kg → Top 10%');
+
+    // Silent method inference
+    expect(inferSilentMethod('bench_1rm', 1)).toBe('direct_1rm');
+    expect(inferSilentMethod('bench_1rm', 5)).toBe('epley_estimate');
+    expect(inferSilentMethod('vo2_max')).toBe('direct_cpet');
+    expect(inferSilentMethod('grip_strength')).toBe('dynamometer_single_hand');
+    expect(inferSilentMethod('pushups')).toBe('manual');
+
+    // Calendar labels
+    expect(formatCalendarDateLabel('2026-12-20', '2026-12-20', pick)).toBe('Today');
+    expect(formatCalendarDateLabel('2026-12-18', '2026-12-20', pick)).not.toBe('2026-12-18');
   });
 
   it('keeps onboarding draft unconfirmed/empty and passwordResetMode non-persisted', () => {

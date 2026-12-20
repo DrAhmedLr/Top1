@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Modal, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import type { RankTier } from '@apexlift/shared';
-import { AppButton, AppText, RankBadge } from '../ui';
+import { AppButton, AppText, PercentageBadge } from '../ui';
 import { USE_NATIVE_DRIVER } from '../../theme/animations';
-import { RANK_SOLID_ACCENT } from '../../theme/rankGradients';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
 import { impactHeavy, notifySuccess } from '../../utils/haptics';
-import { playRankTierSting } from '../../utils/soundscape';
+import { playSound } from '../../utils/soundscape';
+import { percentToVisualSpec } from '../../utils/tierPresentation';
 import { ConfettiOverlay } from './ConfettiOverlay';
 
 export interface RankUpCinematicModalProps {
@@ -15,7 +16,11 @@ export interface RankUpCinematicModalProps {
   onClose: () => void;
   title?: string;
   subtitle?: string;
-  tier: RankTier;
+  metricName?: string;
+  valueLabel?: string;
+  previousTopPercent?: number | null;
+  newTopPercent?: number | null;
+  tier?: RankTier;
   division?: 0 | 1 | 2 | 3;
   rating?: number;
   deltaSr?: number;
@@ -24,76 +29,130 @@ export interface RankUpCinematicModalProps {
 }
 
 /**
- * Clean-room milestone celebration modal using original geometric SVG RankBadge.
+ * Celebratory Apple-style percentage progression reveal.
+ * Animates Previous % -> New % with luminous ring, confetti burst & crystalline chord.
  */
 export function RankUpCinematicModal({
   visible,
   onClose,
-  title = 'NEW TIER REACHED',
+  title,
   subtitle,
-  tier,
-  division = 1,
+  metricName,
+  valueLabel,
+  previousTopPercent,
+  newTopPercent,
+  tier = 'Unranked',
 }: RankUpCinematicModalProps) {
   const { theme } = useTheme();
   const c = theme.colors;
-  const accent = RANK_SOLID_ACCENT[tier] ?? c.constant;
+  const spec = percentToVisualSpec(newTopPercent);
   const scaleAnim = useRef(new Animated.Value(0.84)).current;
   const [burstKey, setBurstKey] = useState(0);
+  const [ringPercent, setRingPercent] = useState<number | null | undefined>(previousTopPercent ?? newTopPercent);
+
+  const improved =
+    typeof previousTopPercent === 'number' &&
+    typeof newTopPercent === 'number' &&
+    newTopPercent < previousTopPercent - 0.01;
 
   useEffect(() => {
     if (!visible) return;
     setBurstKey((k) => k + 1);
+    setRingPercent(previousTopPercent ?? newTopPercent);
     impactHeavy();
     notifySuccess();
-    playRankTierSting(tier);
+    playSound('pr_sparkle', 0.85);
     scaleAnim.setValue(0.84);
     Animated.spring(scaleAnim, {
       toValue: 1,
       friction: 7,
-      tension: 120,
+      tension: 130,
       useNativeDriver: USE_NATIVE_DRIVER,
     }).start();
-  }, [visible, tier, scaleAnim]);
+
+    const t = setTimeout(() => {
+      setRingPercent(newTopPercent);
+    }, 240);
+    return () => clearTimeout(t);
+  }, [visible, previousTopPercent, newTopPercent, scaleAnim]);
+
+  const prevSpec = percentToVisualSpec(previousTopPercent);
+  const headline = title ?? metricName ?? 'Saved';
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View
         style={{
           flex: 1,
-          backgroundColor: 'rgba(6, 8, 12, 0.84)',
+          backgroundColor: 'rgba(0, 0, 0, 0.86)',
           alignItems: 'center',
           justifyContent: 'center',
           padding: 24,
         }}
       >
-        <ConfettiOverlay visible={visible} burstKey={burstKey} count={30} />
+        <ConfettiOverlay visible={visible} burstKey={burstKey} count={36} />
         <Animated.View
           style={{
             width: '100%',
-            maxWidth: 380,
-            borderRadius: RADII.cardLarge,
+            maxWidth: 360,
+            borderRadius: RADII.cardLarge + 4,
             backgroundColor: c.secondBg,
             borderWidth: 1,
-            borderColor: hexToRgba(accent, 0.55),
-            padding: 26,
+            borderColor: hexToRgba(spec.color, 0.38),
+            padding: 28,
             alignItems: 'center',
-            gap: 14,
+            gap: 16,
             transform: [{ scale: scaleAnim }],
           }}
         >
-          <AppText size="xxsm" weight="black" style={{ color: accent, letterSpacing: 1.4 }}>
-            MILESTONE
-          </AppText>
-          <RankBadge tier={tier} division={division} size={96} showShine floating />
-          <AppText size="xl" weight="black" align="center">
-            {title}
-          </AppText>
-          {subtitle ? (
+          <PercentageBadge
+            topPercent={ringPercent}
+            tier={tier}
+            size={112}
+            showShine
+            floating
+          />
+
+          <View style={{ alignItems: 'center', gap: 4 }}>
+            <AppText size="xl" weight="black" align="center">
+              {headline}
+            </AppText>
+            {valueLabel ? (
+              <AppText size="md" weight="bold" tone="sub" align="center" tabular>
+                {valueLabel}
+              </AppText>
+            ) : null}
+          </View>
+
+          {improved ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                paddingHorizontal: 14,
+                paddingVertical: 8,
+                borderRadius: RADII.pill,
+                backgroundColor: hexToRgba(c.check, 0.14),
+                borderWidth: 1,
+                borderColor: hexToRgba(c.check, 0.32),
+              }}
+            >
+              <AppText size="sm" weight="bold" tone="sub" tabular>
+                {prevSpec.fullLabel}
+              </AppText>
+              <Ionicons name="arrow-forward" size={14} color={c.check} />
+              <AppText size="sm" weight="black" tone="check" tabular>
+                {spec.fullLabel}
+              </AppText>
+            </View>
+          ) : subtitle ? (
             <AppText size="sm" tone="sub" align="center">
               {subtitle}
             </AppText>
           ) : null}
-          <AppButton label="Continue" onPress={onClose} fullWidth />
+
+          <AppButton label="Done" size="lg" onPress={onClose} fullWidth pill />
         </Animated.View>
       </View>
     </Modal>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Modal, Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Modal, Pressable, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useResponsiveLayout } from '../../theme/useResponsiveLayout';
 import { RADII, SPACING } from '../../theme/tokens';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -43,10 +43,10 @@ export function AppModal({
         }}
         style={{
           flex: 1,
-          backgroundColor: 'rgba(0,0,0,0.72)',
+          backgroundColor: 'rgba(0,0,0,0.76)',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: SPACING.top,
+          padding: SPACING.std,
         }}
       >
         <Pressable
@@ -55,12 +55,14 @@ export function AppModal({
             {
               width: '100%',
               maxWidth: isWide ? 520 : 420,
+              maxHeight: '90%',
               backgroundColor: c.secondBg,
               borderRadius: RADII.cardLarge,
               borderWidth: 1,
-              borderColor: c.thirdBg,
-              padding: SPACING.top,
-              gap: SPACING.std,
+              borderColor: theme.dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)',
+              padding: SPACING.top - 4,
+              gap: SPACING.std - 2,
+              overflow: 'hidden',
             },
             contentStyle,
           ]}
@@ -77,7 +79,13 @@ export function AppModal({
               ) : null}
             </View>
           ) : null}
-          {children}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ gap: SPACING.std - 2 }}
+          >
+            {children}
+          </ScrollView>
         </Pressable>
       </Pressable>
     </Modal>

@@ -1,19 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { parseLocaleNumber, type RankTier } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
-import { DuelModal } from '../../components/social/DuelModal';
+import { RankUpCinematicModal } from '../../components/fx/RankUpCinematicModal';
+import {
+  AppleDatePickerField,
+  HapticRulerInput,
+  LiveRankPreviewHeader,
+  RepsCounterInput,
+  TimedPerformanceInput,
+  WeightRepsInput,
+} from '../../components/inputs';
 import {
   AppButton,
   AppCard,
-  AppInput,
   AppModal,
   AppText,
   AvatarView,
-  RankBadge,
+  PercentageBadge,
   ScreenContainer,
   useAppAlert,
 } from '../../components/ui';
@@ -21,25 +27,43 @@ import { useLocale } from '../../i18n/LocaleProvider';
 import type { MainStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../stores/authStore';
 import { useWorkoutStore } from '../../stores/workoutStore';
-import { RANK_SOLID_ACCENT } from '../../theme/rankGradients';
 import { useResponsiveLayout } from '../../theme/useResponsiveLayout';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
 import { localTodayIso } from '../../utils/funnelTelemetry';
-import { impactLight, notifySuccess } from '../../utils/haptics';
+import { impactLight, selectionHaptic } from '../../utils/haptics';
 import { playSound } from '../../utils/soundscape';
 import {
-  formatStandingHeadline,
+  formatHumanBenchmarkValue,
   formatTopPercent,
+  inferSilentMethod,
+  isLiftMetric,
+  isRepsMetric,
+  isTimedMetric,
+  percentToVisualSpec,
+  shortMetricName,
   workspaceEquipmentToGeneratorList,
 } from '../../utils/tierPresentation';
 
 const DISCOMFORT_AREAS = [
   { id: 'shoulder', label: ['Shoulder', 'Épaule', 'الكتف'] as [string, string, string] },
-  { id: 'lower_back', label: ['Lower Back', 'Bas du dos', 'أسفل الظهر'] as [string, string, string] },
+  { id: 'lower_back', label: ['Back', 'Dos', 'الظهر'] as [string, string, string] },
   { id: 'knee', label: ['Knee', 'Genou', 'الركبة'] as [string, string, string] },
-  { id: 'elbow_wrist', label: ['Elbow / Wrist', 'Coude / Poignet', 'المرفق / الرسغ'] as [string, string, string] },
+  { id: 'elbow_wrist', label: ['Arm', 'Bras', 'الذراع'] as [string, string, string] },
   { id: 'hip', label: ['Hip', 'Hanche', 'الورك'] as [string, string, string] },
+];
+
+const RPE_LEVELS: Array<{
+  rpe: number;
+  rir: number;
+  label: [string, string, string];
+  color: string;
+}> = [
+  { rpe: 6, rir: 4, label: ['Easy', 'Facile', 'سهل'], color: '#30D158' },
+  { rpe: 7, rir: 3, label: ['Steady', 'Modéré', 'متوازن'], color: '#64D2FF' },
+  { rpe: 8, rir: 2, label: ['Hard', 'Dur', 'قوي'], color: '#0A84FF' },
+  { rpe: 9, rir: 1, label: ['Heavy', 'Intense', 'شديد'], color: '#FF9F0A' },
+  { rpe: 10, rir: 0, label: ['Max', 'Max', 'أقصى'], color: '#FF453A' },
 ];
 
 export function HomeTabScreen() {
@@ -53,79 +77,99 @@ export function HomeTabScreen() {
   const utils = trpc.useUtils();
 
   const user = useAuthStore((s) => s.user);
+  const updateUser = useAuthStore((s) => s.updateUser);
+  const unitWeight = user?.unitWeight ?? 'kg';
+  const bwKg = user?.bodyweightKg ?? 75;
   const session = useWorkoutStore((s) => s.session);
   const startFromPreset = useWorkoutStore((s) => s.startFromPreset);
   const startEmpty = useWorkoutStore((s) => s.startEmpty);
   const openSheet = useWorkoutStore((s) => s.openSheet);
 
-  // Zero-friction inline Today adaptations
+  // Clean inline Today adaptation controls
   const [minutesCap, setMinutesCap] = useState<20 | 35 | 50>(35);
   const [bodyCheck, setBodyCheck] = useState<'good' | 'sore'>('good');
   const [soreArea, setSoreArea] = useState<string>('shoulder');
 
-  // 3-second morning check-in
-  const [sleepQ, setSleepQ] = useState<'poor' | 'ok' | 'great'>('ok');
-  const [energy, setEnergy] = useState<'low' | 'normal' | 'high'>('normal');
-  const [checkInDoneToday, setCheckInDoneToday] = useState(false);
+  // Standalone HomePage Effort / RPE Block (user decision #3)
+  const [targetRpe, setTargetRpe] = useState<number>(8);
+  const activeRpeSpec = RPE_LEVELS.find((x) => x.rpe === targetRpe) ?? RPE_LEVELS[2];
 
-  // Retest ritual modal
+  // Upgraded dopaminergic Retest Modal state
   const [retestOpen, setRetestOpen] = useState(false);
-  const [retestInput, setRetestInput] = useState('');
-  const [retestDelta, setRetestDelta] = useState<{ before: number; after: number; unit: string; name: string } | null>(null);
-
-  // Private duels modal
-  const [duelOpen, setDuelOpen] = useState(false);
+  const [retestDate, setRetestDate] = useState(localTodayIso());
+  const [retestNumeric, setRetestNumeric] = useState(0);
+  const [retestLoadKg, setRetestLoadKg] = useState(70);
+  const [retestReps, setRetestReps] = useState(5);
+  const [celebration, setCelebration] = useState<{
+    metricName: string;
+    valueLabel: string;
+    previousTopPercent: number | null;
+    newTopPercent: number | null;
+  } | null>(null);
 
   const todayIso = localTodayIso();
   const top1Query = trpc.top1.getOverview.useQuery();
   const weeklyQuery = trpc.gamification.getWeeklyReport.useQuery();
   const presetsQuery = trpc.preset.list.useQuery();
-  const duelsQuery = trpc.duel.listMine.useQuery();
   const coachDecisionQuery = trpc.coach.getTodayDecision.useQuery({
     availableMinutes: minutesCap,
     discomfort: bodyCheck === 'sore' ? { severity: 'mild', area: soreArea } : undefined,
   });
 
   const genMutation = trpc.workoutGeneration.generateWorkout.useMutation();
-  const checkInMutation = trpc.wearable.logSubjectiveCheckIn.useMutation({
-    onSuccess: () => {
-      setCheckInDoneToday(true);
-      notifySuccess();
+  const updateBwMutation = trpc.user.updateProfile.useMutation({
+    onSuccess: (updated) => {
+      updateUser({ bodyweightKg: updated.bodyweightKg });
       void utils.top1.getOverview.invalidate();
-      void utils.physiology.getBodyReport.invalidate();
     },
   });
   const logRetest = trpc.top1.logObservation.useMutation({
     onSuccess: (res) => {
+      setRetestOpen(false);
       const rp = top1Query.data?.retestPrompt;
+      const valLabel = formatHumanBenchmarkValue({
+        metricId: res.metricId,
+        value: res.value,
+        unit: res.unit,
+        unitWeight,
+        bodyWeightKg: bwKg,
+        derivation:
+          isLiftMetric(res.metricId)
+            ? {
+                formula: res.metricId === 'pullup_1rm' ? 'pullup_ratio_v1' : 'epley_ratio_v1',
+                inputs: [retestLoadKg, retestReps],
+                bodyWeightKg: bwKg,
+              }
+            : null,
+      });
+      setCelebration({
+        metricName: shortMetricName(res.metricId, res.metricName, l),
+        valueLabel: valLabel,
+        previousTopPercent: res.overallChange?.previous ?? top1Query.data?.overall.overall?.percent ?? null,
+        newTopPercent:
+          res.metricProgress?.modelTopPercent ??
+          res.overallChange?.current ??
+          top1Query.data?.overall.overall?.percent ??
+          null,
+      });
       if (rp) {
-        setRetestDelta({
-          before: rp.lastValue,
-          after: res.value,
-          unit: res.unit,
-          name: res.metricName,
-        });
+        void utils.top1.getMetricHistory.invalidate({ metricId: rp.metricId });
       }
-      setRetestInput('');
-      notifySuccess();
-      playSound('workout_complete');
       void utils.top1.getOverview.invalidate();
-      void utils.duel.listMine.invalidate();
+      void utils.top1.listMetrics.invalidate();
       void utils.user.me.invalidate();
     },
     onError: (err) => {
-      showAlert({ title: l('Could not save retest', 'Échec de l’enregistrement', 'تعذر حفظ إعادة الاختبار'), message: err.message });
+      showAlert({ title: l('Could not save', 'Erreur', 'تعذر الحفظ'), message: err.message });
     },
   });
 
   const top1 = top1Query.data;
   const weekly = weeklyQuery.data;
   const starterPreset = presetsQuery.data?.[0] ?? null;
-  const duels = duelsQuery.data ?? [];
   const decision = coachDecisionQuery.data?.decision ?? null;
   const retestPrompt = top1?.retestPrompt ?? null;
 
-  // Automatically preview an equipment-matched session when there is no active coach decision
   const savedEquipment = top1?.savedEquipment;
   useEffect(() => {
     if (!top1 || decision) return;
@@ -140,15 +184,72 @@ export function HomeTabScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(top1), Boolean(decision), minutesCap, bodyCheck, soreArea]);
 
-  const standingTier = (top1?.badge.badgeTier ?? 'Unranked') as RankTier;
-  const standingDivision = top1?.badge.division ?? 1;
-  const standingAccent = RANK_SOLID_ACCENT[standingTier] ?? c.constant;
+  const overallPercent = top1?.overall.overall?.percent ?? null;
   const coverageCount = top1?.coverageSummary?.coverageCount ?? 0;
-
-  const alreadyCheckedInToday =
-    checkInDoneToday || (top1?.wearable.latestDate === todayIso && top1?.wearable.hasWearableData);
-
   const generated = genMutation.data;
+
+  const engineProfile = useMemo(
+    () => ({
+      age: (user?.age ?? 24) >= 18 ? (user?.age ?? 24) : 24,
+      sex: (user?.rankingSex === 'Female' ? 'female' : 'male') as 'male' | 'female',
+      weight: bwKg,
+    }),
+    [user?.age, user?.rankingSex, bwKg]
+  );
+
+  const retestEngineValue = useMemo(() => {
+    if (!retestPrompt) return undefined;
+    if (isLiftMetric(retestPrompt.metricId)) {
+      if (retestPrompt.metricId === 'pullup_1rm') {
+        const e1rm = retestReps === 1 ? bwKg + retestLoadKg : (bwKg + retestLoadKg) * (1 + retestReps / 30);
+        return Number(((e1rm - bwKg) / bwKg).toFixed(3));
+      }
+      if (retestLoadKg <= 0) return undefined;
+      const e1rm = retestReps === 1 ? retestLoadKg : retestLoadKg * (1 + retestReps / 30);
+      return Number((e1rm / bwKg).toFixed(3));
+    }
+    return retestNumeric > 0 ? retestNumeric : undefined;
+  }, [retestPrompt, retestLoadKg, retestReps, bwKg, retestNumeric]);
+
+  const openRetestModal = () => {
+    if (!retestPrompt) return;
+    setRetestDate(todayIso);
+    if (isLiftMetric(retestPrompt.metricId)) {
+      const deriv = retestPrompt.derivation;
+      if (deriv && Array.isArray(deriv.inputs) && deriv.inputs.length >= 2) {
+        setRetestLoadKg(Math.round(deriv.inputs[0] / 2.5) * 2.5);
+        setRetestReps(Math.max(1, Math.min(10, Math.round(deriv.inputs[1]))));
+      } else {
+        const approxKg = retestPrompt.lastValue * (retestPrompt.bodyWeightKg || bwKg);
+        setRetestLoadKg(Math.max(10, Math.round(approxKg / 2.5) * 2.5));
+        setRetestReps(1);
+      }
+    } else {
+      setRetestNumeric(retestPrompt.lastValue);
+    }
+    setRetestOpen(true);
+  };
+
+  const handleSaveRetest = () => {
+    if (!retestPrompt || retestEngineValue === undefined) return;
+    const isLift = isLiftMetric(retestPrompt.metricId);
+    const silentMethod = inferSilentMethod(retestPrompt.metricId, isLift ? retestReps : undefined);
+    logRetest.mutate({
+      metricId: retestPrompt.metricId,
+      value: retestEngineValue,
+      localDate: retestDate || todayIso,
+      mode: 'retest',
+      method: silentMethod,
+      bodyWeightKg: bwKg,
+      derivation: isLift
+        ? {
+            formula: retestPrompt.metricId === 'pullup_1rm' ? 'pullup_ratio_v1' : 'epley_ratio_v1',
+            inputs: [retestLoadKg, retestReps],
+            bodyWeightKg: bwKg,
+          }
+        : undefined,
+    });
+  };
 
   const handleStartToday = () => {
     if (session) {
@@ -156,9 +257,8 @@ export function HomeTabScreen() {
       return;
     }
     impactLight();
-    playSound('next_step');
+    playSound('next_step', 0.4);
 
-    // Priority 1: Active coach decision session
     if (decision?.recommended) {
       const rec = decision.recommended;
       const isTimed = rec.mode === 'seconds';
@@ -197,7 +297,6 @@ export function HomeTabScreen() {
       return;
     }
 
-    // Priority 2: Adapted smart generated workout matching user's gear & time
     if (generated && generated.status === 'generated' && generated.exercises.length > 0) {
       startFromPreset({
         name: generated.title,
@@ -213,7 +312,6 @@ export function HomeTabScreen() {
       return;
     }
 
-    // Priority 3: User's saved starter preset
     if (starterPreset && starterPreset.exercises.length > 0) {
       startFromPreset({
         id: starterPreset.id,
@@ -232,62 +330,59 @@ export function HomeTabScreen() {
       return;
     }
 
-    startEmpty(l('Freestyle Workout', 'Séance libre', 'تمرين حر'));
+    startEmpty(l('Workout', 'Séance', 'تمرين'));
   };
+
+  const weeklyGoal = Math.max(1, weekly?.weeklyGoal ?? 4);
+  const weeklyDone = Math.min(weeklyGoal, weekly?.distinctDaysCount ?? 0);
 
   return (
     <ScreenContainer
       scroll
-      refreshing={top1Query.isRefetching || duelsQuery.isRefetching}
+      refreshing={top1Query.isRefetching}
       onRefresh={() => {
         void top1Query.refetch();
         void weeklyQuery.refetch();
         void presetsQuery.refetch();
-        void duelsQuery.refetch();
         void coachDecisionQuery.refetch();
       }}
     >
-      {/* Clean Header */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <AppText size="xxsm" weight="xbold" tone="constant" style={{ letterSpacing: 1 }}>
-            {l('TODAY', 'AUJOURD’HUI', 'اليوم')}
-          </AppText>
-          <AppText size="xxl" weight="black" numberOfLines={1}>
+      {/* Minimal Header with Weekly Progress Dots */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <AppText size="xxl" weight="black" numberOfLines={1} style={{ letterSpacing: -0.6 }}>
             {user?.displayName ?? l('Athlete', 'Athlète', 'رياضي')}
           </AppText>
-        </View>
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           {weekly ? (
-            <View
-              style={{
-                paddingHorizontal: 11,
-                paddingVertical: 6,
-                borderRadius: RADII.pill,
-                backgroundColor: c.secondBg,
-                borderWidth: 1,
-                borderColor: c.thirdBg,
-              }}
-            >
-              <AppText size="xsm" weight="bold" tone="sub">
-                {weekly.distinctDaysCount}/{weekly.weeklyGoal}{' '}
-                {l('this week', 'cette sem.', 'هذا الأسبوع')}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              {Array.from({ length: weeklyGoal }).map((_, i) => (
+                <View
+                  key={i}
+                  style={{
+                    width: i < weeklyDone ? 18 : 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: i < weeklyDone ? c.check : c.thirdBg,
+                  }}
+                />
+              ))}
+              <AppText size="xxsm" weight="semibold" tone="sub" style={{ marginLeft: 4 }} tabular>
+                {weeklyDone}/{weeklyGoal}
               </AppText>
             </View>
           ) : null}
-
-          <Pressable
-            onPress={() => navigation.navigate('ProfileSettings')}
-            hitSlop={6}
-            accessibilityLabel={l('Profile & Settings', 'Profil & réglages', 'الملف والإعدادات')}
-          >
-            <AvatarView config={user?.avatarConfig} name={user?.displayName} size={40} />
-          </Pressable>
         </View>
+
+        <Pressable
+          onPress={() => navigation.navigate('ProfileSettings')}
+          hitSlop={8}
+          accessibilityLabel={l('Settings', 'Réglages', 'الإعدادات')}
+        >
+          <AvatarView config={user?.avatarConfig} name={user?.displayName} size={40} />
+        </Pressable>
       </View>
 
-      {/* Main Content Grid */}
+      {/* Main Content */}
       <View
         style={
           layout.isDesktop
@@ -295,490 +390,413 @@ export function HomeTabScreen() {
             : { gap: 14 }
         }
       >
-        {/* PRIMARY HERO: What should I do today? */}
-        <View style={layout.isDesktop ? { flex: 1.35, gap: 14 } : { gap: 14 }}>
-          <AppCard glowColor={c.constant} style={{ gap: 16 }}>
-            {/* Standing Strip */}
-            <Pressable
-              onPress={() => navigation.navigate('BottomNavTabs', { screen: 'RanksTab' })}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
-            >
-              <RankBadge tier={standingTier} division={standingDivision} size={50} />
-              <View style={{ flex: 1 }}>
-                <AppText size="xxsm" weight="xbold" style={{ color: standingAccent, letterSpacing: 0.8 }}>
-                  {l('CURRENT STANDING', 'CLASSEMENT ACTUEL', 'المستوى الحالي')}
+        {/* Left Column: Standing + Today's Workout */}
+        <View style={layout.isDesktop ? { flex: 1.3, gap: 14 } : { gap: 14 }}>
+          {/* Standing Card */}
+          <AppCard
+            onPress={() => navigation.navigate('BottomNavTabs', { screen: 'RanksTab' })}
+            style={{ gap: 16 }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+              <PercentageBadge topPercent={overallPercent} size={76} showShine />
+              <View style={{ flex: 1, gap: 4 }}>
+                <AppText size="xxl" weight="black" tabular style={{ letterSpacing: -0.6 }}>
+                  {overallPercent !== null ? formatTopPercent(overallPercent) : '—'}
                 </AppText>
-                <AppText size="lg" weight="black">
-                  {formatStandingHeadline(top1?.overall.overall?.percent ?? null, coverageCount, l)}
+                <AppText size="xsm" weight="semibold" tone="sub" tabular>
+                  {coverageCount}/4 {l('axes', 'axes', 'محاور')}
                 </AppText>
               </View>
               <Ionicons name="chevron-forward" size={18} color={c.subText} />
-            </Pressable>
-
-            {/* 2 Zero-Friction Inline Adaptation Controls */}
-            <View
-              style={{
-                gap: 10,
-                paddingTop: 12,
-                borderTopWidth: 1,
-                borderTopColor: hexToRgba(c.text, 0.08),
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <AppText size="xsm" weight="bold" tone="sub">
-                  {l('Time today', 'Temps dispo', 'الوقت المتاح')}
-                </AppText>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {([20, 35, 50] as const).map((m) => {
-                    const active = minutesCap === m;
-                    return (
-                      <Pressable
-                        key={m}
-                        onPress={() => {
-                          impactLight();
-                          setMinutesCap(m);
-                        }}
-                        style={{
-                          paddingHorizontal: 12,
-                          paddingVertical: 6,
-                          borderRadius: RADII.pill,
-                          backgroundColor: active ? c.constant : c.thirdBg,
-                        }}
-                      >
-                        <AppText size="xsm" weight="bold" tone={active ? 'constantT' : 'sub'}>
-                          {m}m
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <AppText size="xsm" weight="bold" tone="sub">
-                  {l('Body check', 'Forme', 'حالة الجسم')}
-                </AppText>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  <Pressable
-                    onPress={() => setBodyCheck('good')}
-                    style={{
-                      paddingHorizontal: 12,
-                      paddingVertical: 6,
-                      borderRadius: RADII.pill,
-                      backgroundColor: bodyCheck === 'good' ? hexToRgba(c.check, 0.22) : c.thirdBg,
-                    }}
-                  >
-                    <AppText size="xsm" weight="bold" tone={bodyCheck === 'good' ? 'check' : 'sub'}>
-                      {l('Good', 'En forme', 'ممتاز')}
-                    </AppText>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setBodyCheck('sore')}
-                    style={{
-                      paddingHorizontal: 12,
-                      paddingVertical: 6,
-                      borderRadius: RADII.pill,
-                      backgroundColor: bodyCheck === 'sore' ? hexToRgba(c.warning, 0.22) : c.thirdBg,
-                    }}
-                  >
-                    <AppText
-                      size="xsm"
-                      weight="bold"
-                      style={{ color: bodyCheck === 'sore' ? c.warning : c.subText }}
-                    >
-                      {l('Sore joint', 'Gêne artic.', 'ألم مفصل')}
-                    </AppText>
-                  </Pressable>
-                </View>
-              </View>
-
-              {bodyCheck === 'sore' ? (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  {DISCOMFORT_AREAS.map((area) => {
-                    const active = soreArea === area.id;
-                    return (
-                      <Pressable
-                        key={area.id}
-                        onPress={() => setSoreArea(area.id)}
-                        style={{
-                          paddingHorizontal: 10,
-                          paddingVertical: 5,
-                          borderRadius: RADII.pill,
-                          backgroundColor: active ? hexToRgba(c.warning, 0.2) : c.thirdBg,
-                        }}
-                      >
-                        <AppText
-                          size="xxsm"
-                          weight="bold"
-                          style={{ color: active ? c.warning : c.subText }}
-                        >
-                          {l(...area.label)}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : null}
             </View>
 
-            {/* Recommended Session Preview */}
-            <View
-              style={{
-                padding: 14,
-                borderRadius: RADII.input,
-                backgroundColor: c.thirdBg,
-                gap: 6,
-              }}
-            >
-              <AppText size="xxsm" weight="xbold" tone="constant">
-                {session
-                  ? l('IN PROGRESS', 'EN COURS', 'جارٍ الآن')
-                  : l('TODAY’S SESSION', 'SÉANCE DU JOUR', 'تمرين اليوم')}
-              </AppText>
-              <AppText size="md" weight="black">
-                {session
-                  ? session.title
-                  : decision?.recommended
-                    ? decision.recommended.exercise[localeIdx]
-                    : generated?.title ?? starterPreset?.name ?? l('Ready to train', 'Prêt à démarrer', 'جاهز للتمرين')}
-              </AppText>
-              <AppText size="xsm" tone="sub">
-                {session
-                  ? l(
-                      `${session.exercises.length} exercises active`,
-                      `${session.exercises.length} exercices en cours`,
-                      `${session.exercises.length} تمارين نشطة`
-                    )
-                  : decision
-                    ? decision.athleteSentence[localeIdx]
+            {/* 4 Tappable Axis Mini-Bars */}
+            {top1 ? (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {top1.areas.map((a) => {
+                  const pct = a.points !== null ? 100 * 10 ** -a.points : null;
+                  const spec = percentToVisualSpec(pct);
+                  return (
+                    <Pressable
+                      key={a.area}
+                      onPress={() =>
+                        navigation.navigate('BenchmarkLab', {
+                          initialPillar: 'strength',
+                          initialArea: a.area,
+                        })
+                      }
+                      style={{
+                        flex: 1,
+                        paddingVertical: 10,
+                        paddingHorizontal: 8,
+                        borderRadius: 12,
+                        backgroundColor: c.thirdBg,
+                        gap: 6,
+                      }}
+                    >
+                      <AppText size="xxsm" weight="semibold" tone="sub" numberOfLines={1}>
+                        {a.meta.label[localeIdx]}
+                      </AppText>
+                      <AppText
+                        size="sm"
+                        weight="black"
+                        tabular
+                        style={{ color: pct !== null ? spec.color : c.subText }}
+                      >
+                        {spec.compactLabel}
+                      </AppText>
+                      <View
+                        style={{
+                          height: 3,
+                          borderRadius: RADII.pill,
+                          backgroundColor: theme.dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <View
+                          style={{
+                            height: '100%',
+                            width: `${Math.round(spec.progress * 100)}%`,
+                            backgroundColor: spec.color,
+                          }}
+                        />
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+          </AppCard>
+
+          {/* Today's Workout Card */}
+          <AppCard style={{ gap: 14 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <AppText size="lg" weight="black" numberOfLines={1}>
+                  {session
+                    ? session.title
+                    : decision?.recommended
+                      ? decision.recommended.exercise[localeIdx]
+                      : generated?.title ?? starterPreset?.name ?? l('Today’s Workout', 'Séance du jour', 'تمرين اليوم')}
+                </AppText>
+                <AppText size="xsm" tone="sub" numberOfLines={1}>
+                  {session
+                    ? `${session.exercises.length} ${l('exercises', 'exercices', 'تمارين')}`
                     : generated?.status === 'generated'
-                      ? `${generated.timeBreakdown.totalMinutes} min · ${generated.exercises.length} ${l('exercises', 'exercices', 'تمارين')} · ${generated.totalSets} ${l('sets', 'séries', 'مجموعات')}`
+                      ? `${generated.timeBreakdown.totalMinutes}m · ${generated.exercises.length} ${l('exercises', 'exercices', 'تمارين')}`
                       : starterPreset
                         ? `${starterPreset.exercises.length} ${l('exercises', 'exercices', 'تمارين')}`
-                        : l('Tailored to your saved gear', 'Adaptée à ton matériel', 'مخصصة لمعداتك')}
-              </AppText>
+                        : `${minutesCap}m`}
+                </AppText>
+              </View>
+
+              <Pressable
+                onPress={() => {
+                  selectionHaptic();
+                  setBodyCheck((b) => (b === 'good' ? 'sore' : 'good'));
+                }}
+                hitSlop={6}
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 18,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: bodyCheck === 'sore' ? hexToRgba(c.warning, 0.2) : c.thirdBg,
+                }}
+              >
+                <Ionicons
+                  name="bandage-outline"
+                  size={17}
+                  color={bodyCheck === 'sore' ? c.warning : c.subText}
+                />
+              </Pressable>
             </View>
 
-            {/* One Bold Primary CTA */}
+            {/* Compact Duration Pills */}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {([20, 35, 50] as const).map((m) => {
+                const active = minutesCap === m;
+                return (
+                  <Pressable
+                    key={m}
+                    onPress={() => {
+                      selectionHaptic();
+                      playSound('tick', 0.25);
+                      setMinutesCap(m);
+                    }}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      borderRadius: RADII.pill,
+                      alignItems: 'center',
+                      backgroundColor: active ? c.constant : c.thirdBg,
+                    }}
+                  >
+                    <AppText size="xsm" weight="bold" tone={active ? 'constantT' : 'sub'} tabular>
+                      {m}m
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {bodyCheck === 'sore' ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {DISCOMFORT_AREAS.map((area) => {
+                  const active = soreArea === area.id;
+                  return (
+                    <Pressable
+                      key={area.id}
+                      onPress={() => setSoreArea(area.id)}
+                      style={{
+                        paddingHorizontal: 11,
+                        paddingVertical: 6,
+                        borderRadius: RADII.pill,
+                        backgroundColor: active ? hexToRgba(c.warning, 0.22) : c.thirdBg,
+                      }}
+                    >
+                      <AppText
+                        size="xxsm"
+                        weight="bold"
+                        style={{ color: active ? c.warning : c.subText }}
+                      >
+                        {l(...area.label)}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+
             <AppButton
               title={
                 session
-                  ? l('Resume Workout', 'Reprendre la séance', 'متابعة التمرين')
-                  : l('Start Today’s Session', 'Lancer ma séance', 'ابدأ جلسة اليوم')
+                  ? l('Resume', 'Reprendre', 'متابعة')
+                  : l('Start Workout', 'Commencer', 'ابدأ التمرين')
               }
               variant={session ? 'check' : 'primary'}
               size="lg"
               fullWidth
+              pill
               onPress={handleStartToday}
-              rightIcon={<Ionicons name="arrow-forward" size={18} color={c.constantText} />}
             />
 
             <Pressable
               onPress={() => navigation.navigate('WorkoutGenerator')}
               style={{ alignSelf: 'center', paddingVertical: 2 }}
             >
-              <AppText size="xsm" tone="sub">
-                {l('Customize session or target split', 'Personnaliser la séance', 'تخصيص الجلسة أو العضلات')}
+              <AppText size="xsm" weight="semibold" tone="sub">
+                {l('Customize', 'Personnaliser', 'تخصيص')}
               </AppText>
             </Pressable>
           </AppCard>
         </View>
 
-        {/* SECONDARY RAIL: Check-in, Retest Ritual & Active Duels */}
+        {/* Right Column: Standalone Effort (RPE) Block + Single-Row Retest Nudge */}
         <View style={layout.isDesktop ? { flex: 1, gap: 14 } : { gap: 14 }}>
-          {/* 3-Second Morning Check-In */}
-          {!alreadyCheckedInToday ? (
-            <AppCard style={{ gap: 12 }}>
-              <View>
-                <AppText size="xxsm" weight="xbold" tone="constant">
-                  {l('3-SECOND CHECK-IN', 'BILAN 3 SECONDES', 'تقييم في 3 ثوانٍ')}
-                </AppText>
-                <AppText size="md" weight="black">
-                  {l('How did you wake up?', 'Comment te sens-tu ?', 'كيف تشعر اليوم؟')}
-                </AppText>
-              </View>
-
-              <View style={{ gap: 6 }}>
-                <AppText size="xsm" weight="bold" tone="sub">
-                  {l('Sleep', 'Sommeil', 'النوم')}
-                </AppText>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {(['poor', 'ok', 'great'] as const).map((q) => {
-                    const active = sleepQ === q;
-                    return (
-                      <Pressable
-                        key={q}
-                        onPress={() => setSleepQ(q)}
-                        style={{
-                          flex: 1,
-                          paddingVertical: 8,
-                          borderRadius: RADII.input,
-                          alignItems: 'center',
-                          backgroundColor: active ? hexToRgba(c.constant, 0.2) : c.thirdBg,
-                          borderWidth: 1,
-                          borderColor: active ? c.constant : 'transparent',
-                        }}
-                      >
-                        <AppText size="xsm" weight="bold" tone={active ? 'constant' : 'default'}>
-                          {q === 'poor'
-                            ? l('Poor', 'Court', 'ضعيف')
-                            : q === 'ok'
-                              ? l('OK', 'Correct', 'مقبول')
-                              : l('Great', 'Top', 'ممتاز')}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-
-              <View style={{ gap: 6 }}>
-                <AppText size="xsm" weight="bold" tone="sub">
-                  {l('Energy', 'Énergie', 'الطاقة')}
-                </AppText>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {(['low', 'normal', 'high'] as const).map((e) => {
-                    const active = energy === e;
-                    return (
-                      <Pressable
-                        key={e}
-                        onPress={() => setEnergy(e)}
-                        style={{
-                          flex: 1,
-                          paddingVertical: 8,
-                          borderRadius: RADII.input,
-                          alignItems: 'center',
-                          backgroundColor: active ? hexToRgba(c.check, 0.2) : c.thirdBg,
-                          borderWidth: 1,
-                          borderColor: active ? c.check : 'transparent',
-                        }}
-                      >
-                        <AppText size="xsm" weight="bold" tone={active ? 'check' : 'default'}>
-                          {e === 'low'
-                            ? l('Low', 'Basse', 'منخفضة')
-                            : e === 'normal'
-                              ? l('Normal', 'Normale', 'متوسطة')
-                              : l('High', 'Haute', 'عالية')}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-
-              <AppButton
-                title={l('Save Check-In', 'Enregistrer', 'حفظ التقييم')}
-                size="sm"
-                variant="secondary"
-                loading={checkInMutation.isPending}
-                onPress={() =>
-                  checkInMutation.mutate({
-                    date: todayIso,
-                    sleepQuality: sleepQ,
-                    energy,
-                    soreness: bodyCheck === 'sore' ? 'mild' : 'none',
-                  })
-                }
-                fullWidth
-              />
-            </AppCard>
-          ) : (
-            <AppCard style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Ionicons name="checkmark-circle" size={18} color={c.check} />
-                <AppText size="sm" weight="bold">
-                  {l('Morning check-in logged', 'Bilan du matin enregistré', 'تم تسجيل تقييم الصباح')}
+          {/* Standalone Effort / RPE Block (explicit user request #3) */}
+          <AppCard style={{ gap: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <AppText size="md" weight="bold">
+                {l('Effort Target', 'Intensité', 'الجهد')}
+              </AppText>
+              <View
+                style={{
+                  paddingHorizontal: 11,
+                  paddingVertical: 4,
+                  borderRadius: RADII.pill,
+                  backgroundColor: hexToRgba(activeRpeSpec.color, 0.16),
+                  borderWidth: 1,
+                  borderColor: hexToRgba(activeRpeSpec.color, 0.35),
+                }}
+              >
+                <AppText size="xsm" weight="black" style={{ color: activeRpeSpec.color }} tabular>
+                  RPE {activeRpeSpec.rpe} · {activeRpeSpec.rir} RIR · {l(...activeRpeSpec.label)}
                 </AppText>
               </View>
-              <Pressable onPress={() => setCheckInDoneToday(false)}>
-                <AppText size="xsm" weight="bold" tone="constant">
-                  {l('Edit', 'Modifier', 'تعديل')}
-                </AppText>
-              </Pressable>
-            </AppCard>
-          )}
+            </View>
 
-          {/* Comparable Retest Ritual Card */}
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {RPE_LEVELS.map((lvl) => {
+                const active = lvl.rpe === targetRpe;
+                return (
+                  <Pressable
+                    key={lvl.rpe}
+                    onPress={() => {
+                      selectionHaptic();
+                      playSound('ruler_tick', 0.38);
+                      setTargetRpe(lvl.rpe);
+                    }}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 12,
+                      borderRadius: 12,
+                      alignItems: 'center',
+                      gap: 4,
+                      backgroundColor: active ? hexToRgba(lvl.color, 0.2) : c.thirdBg,
+                      borderWidth: 1.5,
+                      borderColor: active ? lvl.color : 'transparent',
+                    }}
+                  >
+                    <AppText
+                      size="md"
+                      weight="black"
+                      tabular
+                      style={{ color: active ? lvl.color : c.text }}
+                    >
+                      {lvl.rpe}
+                    </AppText>
+                    <View
+                      style={{
+                        width: 18,
+                        height: 3,
+                        borderRadius: 2,
+                        backgroundColor: active ? lvl.color : hexToRgba(lvl.color, 0.35),
+                      }}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </AppCard>
+
+          {/* Compact Single-Row Benchmark / Retest Nudge */}
           <AppCard
+            onPress={retestPrompt ? openRetestModal : () => navigation.navigate('BenchmarkLab')}
             style={{
-              gap: 10,
-              borderColor: retestPrompt?.due ? hexToRgba(c.check, 0.55) : undefined,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              paddingVertical: 14,
+              borderColor: retestPrompt?.due ? hexToRgba(c.check, 0.45) : undefined,
             }}
           >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <AppText size="xxsm" weight="xbold" tone={retestPrompt?.due ? 'check' : 'constant'}>
-                {retestPrompt?.due
-                  ? l('RETEST DUE', 'RE-TEST DISPONIBLE', 'حان موعد إعادة الاختبار')
-                  : l('COMPARABLE RETEST', 'RE-TEST COMPARABLE', 'إعادة اختبار موحدة')}
+            <View style={{ flex: 1, gap: 2 }}>
+              <AppText size="md" weight="bold" numberOfLines={1}>
+                {retestPrompt
+                  ? shortMetricName(retestPrompt.metricId, retestPrompt.metricName, l)
+                  : l('Benchmarks', 'Tests', 'الاختبارات')}
               </AppText>
               {retestPrompt ? (
-                <AppText size="xxsm" tone="sub">
-                  {retestPrompt.daysSince}d {l('ago', 'depuis', 'مضت')}
+                <AppText size="xsm" tone="sub" tabular>
+                  {formatHumanBenchmarkValue({
+                    metricId: retestPrompt.metricId,
+                    value: retestPrompt.lastValue,
+                    unit: retestPrompt.unit,
+                    unitWeight,
+                    bodyWeightKg: retestPrompt.bodyWeightKg || bwKg,
+                    derivation: retestPrompt.derivation,
+                  })}{' '}
+                  · {retestPrompt.daysSince}d
                 </AppText>
               ) : null}
             </View>
 
-            {retestPrompt ? (
-              <>
-                <AppText size="md" weight="black">
-                  {retestPrompt.metricName}
-                </AppText>
-                <AppText size="xsm" tone="sub">
-                  {l(
-                    `Last test: ${retestPrompt.lastValue} ${retestPrompt.unit} on ${retestPrompt.lastDate}`,
-                    `Dernier test : ${retestPrompt.lastValue} ${retestPrompt.unit} le ${retestPrompt.lastDate}`,
-                    `آخر نتيجة: ${retestPrompt.lastValue} ${retestPrompt.unit} في ${retestPrompt.lastDate}`
-                  )}
-                </AppText>
-                <AppButton
-                  title={l('Run 60s Retest', 'Re-tester en 60 s', 'أعد الاختبار الآن')}
-                  size="sm"
-                  variant={retestPrompt.due ? 'check' : 'secondary'}
-                  onPress={() => {
-                    setRetestDelta(null);
-                    setRetestInput('');
-                    setRetestOpen(true);
-                  }}
-                  fullWidth
-                />
-              </>
-            ) : (
-              <>
-                <AppText size="sm" tone="sub">
-                  {l(
-                    'Log your first benchmark test to unlock scheduled comparable retests.',
-                    'Enregistre ton premier repère pour suivre tes re-tests comparables.',
-                    'سجّل أول اختبار لك لتفعيل إعادة الاختبار الموحدة.'
-                  )}
-                </AppText>
-                <AppButton
-                  title={l('Pick a Benchmark', 'Choisir un repère', 'اختر معياراً')}
-                  size="sm"
-                  variant="secondary"
-                  onPress={() => navigation.navigate('BenchmarkLab')}
-                  fullWidth
-                />
-              </>
-            )}
-          </AppCard>
-
-          {/* Active Private Friend Duels */}
-          <AppCard style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <AppText size="xxsm" weight="xbold" tone="constant">
-                {l('PRIVATE DUELS', 'DUELS PRIVÉS', 'التحديات الخاصة')}
+            <View
+              style={{
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: RADII.pill,
+                backgroundColor: retestPrompt?.due ? hexToRgba(c.check, 0.16) : c.thirdBg,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              <AppText
+                size="xsm"
+                weight="bold"
+                style={{ color: retestPrompt?.due ? c.check : c.constant }}
+              >
+                {retestPrompt ? l('Retest', 'Re-tester', 'إعادة') : l('Test', 'Tester', 'اختبر')}
               </AppText>
-              <Pressable onPress={() => setDuelOpen(true)}>
-                <AppText size="xsm" weight="bold" tone="constant">
-                  {duels.length > 0 ? l('Manage', 'Gérer', 'إدارة') : l('+ Challenge', '+ Défier', '+ تحدّ صديق')}
-                </AppText>
-              </Pressable>
+              <Ionicons
+                name="chevron-forward"
+                size={14}
+                color={retestPrompt?.due ? c.check : c.constant}
+              />
             </View>
-
-            {duels.length === 0 ? (
-              <AppText size="xsm" tone="sub">
-                {l(
-                  'Compare improvement over baseline 1-on-1 with a friend via private link.',
-                  'Compare ta progression en 1-contre-1 avec un ami par lien privé.',
-                  'قارن تطورك مع صديق عبر رابط خاص واحد لواحد.'
-                )}
-              </AppText>
-            ) : (
-              duels.slice(0, 2).map((d) => {
-                const myDelta = d.role === 'creator' ? d.creatorDelta : (d.challengerDelta ?? 0);
-                const otherDelta = d.role === 'creator' ? d.challengerDelta : d.creatorDelta;
-                const otherName = d.role === 'creator' ? d.challengerDisplayName : d.creatorDisplayName;
-                return (
-                  <View
-                    key={d.id}
-                    style={{
-                      padding: 10,
-                      borderRadius: RADII.input,
-                      backgroundColor: c.thirdBg,
-                      gap: 3,
-                    }}
-                  >
-                    <AppText size="sm" weight="bold">
-                      {d.title}
-                    </AppText>
-                    <AppText size="xsm" tone="sub">
-                      {l('You', 'Toi', 'أنت')}: {myDelta >= 0 ? `+${myDelta}` : myDelta} {d.unit}
-                      {otherName && otherDelta !== null
-                        ? ` · ${otherName}: ${otherDelta >= 0 ? `+${otherDelta}` : otherDelta} ${d.unit}`
-                        : ` · ${l('Waiting for friend', 'En attente', 'بانتظار الصديق')}`}
-                    </AppText>
-                  </View>
-                );
-              })
-            )}
           </AppCard>
         </View>
       </View>
 
-      {/* Comparable Retest Modal */}
+      {/* Upgraded Dopaminergic Retest Modal */}
       <AppModal
         visible={retestOpen}
         onClose={() => setRetestOpen(false)}
-        title={retestPrompt ? retestPrompt.metricName : l('Comparable Retest', 'Re-test', 'إعادة اختبار')}
-        subtitle={
-          retestPrompt
-            ? l(
-                `Same protocol as ${retestPrompt.lastDate} (${retestPrompt.lastValue} ${retestPrompt.unit})`,
-                `Même protocole que le ${retestPrompt.lastDate} (${retestPrompt.lastValue} ${retestPrompt.unit})`,
-                `نفس البروتوكول منذ ${retestPrompt.lastDate}`
-              )
-            : undefined
-        }
+        title={retestPrompt ? shortMetricName(retestPrompt.metricId, retestPrompt.metricName, l) : undefined}
       >
-        {retestDelta ? (
-          <View style={{ gap: 12, alignItems: 'center', paddingVertical: 8 }}>
-            <Ionicons name="trending-up" size={38} color={c.check} />
-            <AppText size="xl" weight="black">
-              {retestDelta.before} → {retestDelta.after} {retestDelta.unit}
-            </AppText>
-            <AppText size="sm" tone="check" weight="bold">
-              {retestDelta.after >= retestDelta.before
-                ? `+${Number((retestDelta.after - retestDelta.before).toFixed(2))} ${retestDelta.unit}`
-                : `${Number((retestDelta.after - retestDelta.before).toFixed(2))} ${retestDelta.unit}`}
-            </AppText>
-            <AppButton
-              title={l('Done', 'Terminé', 'تم')}
-              onPress={() => setRetestOpen(false)}
-              fullWidth
+        {retestPrompt ? (
+          <View style={{ gap: 14 }}>
+            <LiveRankPreviewHeader
+              metricId={retestPrompt.metricId}
+              value={retestEngineValue}
+              profile={engineProfile}
+              unit={retestPrompt.unit}
+              unitWeight={unitWeight}
+              currentLoadKg={isLiftMetric(retestPrompt.metricId) ? retestLoadKg : undefined}
+              currentReps={isLiftMetric(retestPrompt.metricId) ? retestReps : undefined}
             />
-          </View>
-        ) : retestPrompt ? (
-          <View style={{ gap: 12 }}>
-            <AppText size="xsm" tone="sub">
-              {retestPrompt.protocol}
-            </AppText>
-            <AppInput
-              label={l(`New Result (${retestPrompt.unit})`, `Nouveau résultat (${retestPrompt.unit})`, `النتيجة الجديدة (${retestPrompt.unit})`)}
-              keyboardType="decimal-pad"
-              placeholder={String(retestPrompt.lastValue)}
-              value={retestInput}
-              onChangeText={setRetestInput}
-            />
+
+            {isLiftMetric(retestPrompt.metricId) ? (
+              <WeightRepsInput
+                loadKg={retestLoadKg}
+                reps={retestReps}
+                bodyWeightKg={bwKg}
+                unitWeight={unitWeight}
+                isAddedWeight={retestPrompt.metricId === 'pullup_1rm'}
+                onChange={(nextKg, nextReps) => {
+                  setRetestLoadKg(nextKg);
+                  setRetestReps(nextReps);
+                }}
+                onQuickEditBodyweight={(nextBwKg) => {
+                  updateUser({ bodyweightKg: nextBwKg });
+                  updateBwMutation.mutate({ bodyweightKg: nextBwKg });
+                }}
+              />
+            ) : isRepsMetric(retestPrompt.metricId) ? (
+              <RepsCounterInput value={Math.round(retestNumeric)} onChange={setRetestNumeric} />
+            ) : isTimedMetric(retestPrompt.metricId) ? (
+              <TimedPerformanceInput
+                metricId={retestPrompt.metricId as 'dead_hang' | 'sprint_400m' | 'run_5k'}
+                value={retestNumeric}
+                onChange={setRetestNumeric}
+              />
+            ) : (
+              <HapticRulerInput
+                value={retestNumeric}
+                min={0}
+                max={120}
+                step={retestPrompt.metricId === 'broad_jump' ? 0.05 : 1}
+                unit={retestPrompt.unit}
+                onChange={setRetestNumeric}
+              />
+            )}
+
+            <AppleDatePickerField value={retestDate} onChange={setRetestDate} />
+
             <AppButton
-              title={l('Save Retest', 'Enregistrer le re-test', 'حفظ النتيجة')}
+              title={l('Save', 'Enregistrer', 'حفظ')}
+              size="lg"
               loading={logRetest.isPending}
-              onPress={() => {
-                const parsed = parseLocaleNumber(retestInput);
-                if (parsed === null || parsed < 0) return;
-                logRetest.mutate({
-                  metricId: retestPrompt.metricId,
-                  value: parsed,
-                  localDate: todayIso,
-                  mode: 'retest',
-                });
-              }}
+              onPress={handleSaveRetest}
               fullWidth
+              pill
             />
           </View>
         ) : null}
       </AppModal>
 
-      <DuelModal visible={duelOpen} onClose={() => setDuelOpen(false)} />
+      <RankUpCinematicModal
+        visible={Boolean(celebration)}
+        onClose={() => setCelebration(null)}
+        metricName={celebration?.metricName}
+        valueLabel={celebration?.valueLabel}
+        previousTopPercent={celebration?.previousTopPercent}
+        newTopPercent={celebration?.newTopPercent}
+      />
     </ScreenContainer>
   );
 }

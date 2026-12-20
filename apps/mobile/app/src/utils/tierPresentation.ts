@@ -1,7 +1,6 @@
 /**
  * Single unified progress language for TOP1.Fit.
- * Replaces competing SR / XP / Level / Credits / 0-100 Model Score labels
- * with one human-readable ladder: Result -> Tier -> Exact Next Milestone.
+ * Zero league names, zero Roman numerals, zero × BW exposure in UI copy.
  */
 
 export const PUBLISHED_COHORT_METRICS = new Set(['vo2_max', 'grip_strength', 'cmj']);
@@ -14,6 +13,277 @@ export interface NextMilestoneLike {
     value: number;
     delta: number;
   } | null;
+}
+
+export interface DerivationLike {
+  formula: string;
+  inputs: number[];
+  bodyWeightKg?: number;
+  ageAtTest?: number;
+}
+
+export interface PercentageVisualSpec {
+  progress: number; // 0..1 logarithmic fill toward Top 1%
+  color: string;
+  secondaryColor: string;
+  compactLabel: string; // e.g. '12%', '4.5%', '0.8%', '—'
+  fullLabel: string; // e.g. 'Top 12%', 'Top 0.8%', '—'
+  tierBand: string;
+}
+
+export const SHORT_METRIC_NAMES: Record<string, [string, string, string]> = {
+  pushups: ['Push-Ups', 'Pompes', 'ضغط'],
+  pullups: ['Pull-Ups', 'Tractions', 'عقلة'],
+  dips: ['Dips', 'Dips', 'غطس'],
+  dead_hang: ['Dead Hang', 'Suspension', 'تعلق'],
+  bench_1rm: ['Bench Press', 'Développé couché', 'ضغط صدر'],
+  squat_1rm: ['Back Squat', 'Squat', 'سكوات'],
+  deadlift_1rm: ['Deadlift', 'Soulevé de terre', 'رفعة ميتة'],
+  pullup_1rm: ['Weighted Pull-Up', 'Traction lestée', 'عقلة بوزن'],
+  run_5k: ['5K Run', '5 km', 'جري 5 كم'],
+  sprint_400m: ['400m Sprint', '400 m', '400 م'],
+  broad_jump: ['Broad Jump', 'Saut longueur', 'وثب طويل'],
+  cmj: ['Vertical Jump', 'Saut vertical', 'قفز عمودي'],
+  grip_strength: ['Grip', 'Poigne', 'قبضة'],
+  vo2_max: ['VO₂ Max', 'VO₂ Max', 'VO₂ Max'],
+};
+
+const LIFT_METRIC_SET = new Set(['bench_1rm', 'squat_1rm', 'deadlift_1rm', 'pullup_1rm']);
+const TIMED_METRIC_SET = new Set(['dead_hang', 'sprint_400m', 'run_5k']);
+const REPS_METRIC_SET = new Set(['pushups', 'pullups', 'dips']);
+
+export function isLiftMetric(metricId: string): boolean {
+  return LIFT_METRIC_SET.has(metricId);
+}
+
+export function isTimedMetric(metricId: string): boolean {
+  return TIMED_METRIC_SET.has(metricId);
+}
+
+export function isRepsMetric(metricId: string): boolean {
+  return REPS_METRIC_SET.has(metricId);
+}
+
+export function shortMetricName(metricId: string, fallback: string, l: LocalePick): string {
+  const entry = SHORT_METRIC_NAMES[metricId];
+  return entry ? l(...entry) : fallback;
+}
+
+/**
+ * Silent backend method inference so users never see or pick a METHOD field.
+ */
+export function inferSilentMethod(
+  metricId: string,
+  reps?: number
+): 'direct_1rm' | 'epley_estimate' | 'direct_cpet' | 'dynamometer_single_hand' | 'manual' {
+  if (LIFT_METRIC_SET.has(metricId)) {
+    return reps === 1 ? 'direct_1rm' : 'epley_estimate';
+  }
+  if (metricId === 'vo2_max') return 'direct_cpet';
+  if (metricId === 'grip_strength') return 'dynamometer_single_hand';
+  return 'manual';
+}
+
+/**
+ * Pure Apple-grade percentage ring spec mapping topPercent (0.01..100, lower is better)
+ * to a logarithmic sweep progress (0..1) and calibrated luminous spectrum.
+ */
+export function percentToVisualSpec(
+  topPercent: number | null | undefined
+): PercentageVisualSpec {
+  if (typeof topPercent !== 'number' || !Number.isFinite(topPercent) || topPercent <= 0) {
+    return {
+      progress: 0,
+      color: '#636366',
+      secondaryColor: '#48484A',
+      compactLabel: '—',
+      fullLabel: '—',
+      tierBand: 'unranked',
+    };
+  }
+
+  const clamped = Math.max(0.01, Math.min(100, topPercent));
+  // Smooth log scale: 100% -> 0.08, 50% -> 0.28, 25% -> 0.45, 10% -> 0.65, 5% -> 0.78, 1% -> 0.94, <=0.1% -> 1.0
+  const logRatio = Math.log10(100 / clamped) / 2.2;
+  const progress = Math.max(0.08, Math.min(1, logRatio));
+
+  const compactLabel =
+    clamped < 1
+      ? `${clamped.toFixed(1)}%`
+      : clamped < 10
+        ? `${Number(clamped.toFixed(1))}%`
+        : `${Math.round(clamped)}%`;
+  const fullLabel = `Top ${compactLabel}`;
+
+  if (clamped <= 0.1) {
+    return { progress: 1, color: '#00F0FF', secondaryColor: '#64D2FF', compactLabel, fullLabel, tierBand: '0.1' };
+  }
+  if (clamped <= 1) {
+    return { progress, color: '#BF5AF2', secondaryColor: '#00F0FF', compactLabel, fullLabel, tierBand: '1' };
+  }
+  if (clamped <= 2.5) {
+    return { progress, color: '#0A84FF', secondaryColor: '#BF5AF2', compactLabel, fullLabel, tierBand: '2.5' };
+  }
+  if (clamped <= 5) {
+    return { progress, color: '#64D2FF', secondaryColor: '#0A84FF', compactLabel, fullLabel, tierBand: '5' };
+  }
+  if (clamped <= 10) {
+    return { progress, color: '#FFD60A', secondaryColor: '#FF9F0A', compactLabel, fullLabel, tierBand: '10' };
+  }
+  if (clamped <= 25) {
+    return { progress, color: '#E5E5EA', secondaryColor: '#8E8E93', compactLabel, fullLabel, tierBand: '25' };
+  }
+  if (clamped <= 50) {
+    return { progress, color: '#FF9F0A', secondaryColor: '#AC8E68', compactLabel, fullLabel, tierBand: '50' };
+  }
+  return { progress, color: '#AC8E68', secondaryColor: '#636366', compactLabel, fullLabel, tierBand: '65+' };
+}
+
+export function formatMmSs(totalSeconds: number): string {
+  const safe = Math.max(0, Math.round(totalSeconds));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+export function formatMinutesAsMmSs(decimalMinutes: number): string {
+  return formatMmSs(Math.max(0, decimalMinutes) * 60);
+}
+
+export function parseMmSsToMinutes(min: number, sec: number): number {
+  const totalSec = Math.max(0, Math.round(min) * 60 + Math.round(sec));
+  return Number((totalSec / 60).toFixed(4));
+}
+
+export function formatHumanBenchmarkValue(params: {
+  metricId: string;
+  value: number;
+  unit: string;
+  unitWeight: 'kg' | 'lbs';
+  bodyWeightKg: number;
+  derivation?: DerivationLike | null;
+}): string {
+  const { metricId, value, unit, unitWeight, bodyWeightKg, derivation } = params;
+  const bw = bodyWeightKg > 25 ? bodyWeightKg : 75;
+  const toDisplayWeight = (kg: number) =>
+    unitWeight === 'lbs'
+      ? `${Math.round(kg * 2.2046226218)} lbs`
+      : `${Number(kg.toFixed(kg % 1 === 0 ? 0 : 1))} kg`;
+
+  if (isLiftMetric(metricId)) {
+    const isAdded = metricId === 'pullup_1rm';
+    if (
+      derivation &&
+      Array.isArray(derivation.inputs) &&
+      derivation.inputs.length >= 2 &&
+      Number.isFinite(derivation.inputs[0]) &&
+      Number.isFinite(derivation.inputs[1])
+    ) {
+      const loadKg = derivation.inputs[0];
+      const reps = Math.round(derivation.inputs[1]);
+      const prefix = isAdded ? '+' : '';
+      return reps === 1
+        ? `${prefix}${toDisplayWeight(loadKg)}`
+        : `${prefix}${toDisplayWeight(loadKg)} × ${reps}`;
+    }
+    const derivedKg = value * bw;
+    return `${isAdded ? '+' : ''}${toDisplayWeight(derivedKg)}`;
+  }
+
+  if (metricId === 'run_5k') {
+    return formatMinutesAsMmSs(value);
+  }
+  if (metricId === 'dead_hang' || metricId === 'sprint_400m') {
+    return value >= 60 ? formatMmSs(value) : `${Math.round(value)}s`;
+  }
+  if (REPS_METRIC_SET.has(metricId)) {
+    return `${Math.round(value)} reps`;
+  }
+  const cleanNum = Number.isInteger(value) ? String(value) : value.toFixed(1).replace(/\.0$/, '');
+  return `${cleanNum} ${unit}`;
+}
+
+export function formatHumanNextDelta(params: {
+  metricId: string;
+  progress: NextMilestoneLike | null | undefined;
+  unit: string;
+  unitWeight: 'kg' | 'lbs';
+  bodyWeightKg: number;
+  currentLoadKg?: number;
+  currentReps?: number;
+  l: LocalePick;
+}): string | null {
+  const { metricId, progress, unit, unitWeight, bodyWeightKg, currentLoadKg, currentReps, l } = params;
+  const next = progress?.next;
+  if (!next) return null;
+  const tierStr = typeof next.tier === 'number' ? `Top ${next.tier}%` : `Top ${next.tier}`;
+  const bw = bodyWeightKg > 25 ? bodyWeightKg : 75;
+
+  if (isLiftMetric(metricId)) {
+    const reps = Math.max(1, Math.min(10, Math.round(currentReps ?? 1)));
+    const isAdded = metricId === 'pullup_1rm';
+    const targetTotalE1rmKg = isAdded ? bw + next.value * bw : next.value * bw;
+    const targetLoadKg =
+      reps === 1
+        ? targetTotalE1rmKg - (isAdded ? bw : 0)
+        : targetTotalE1rmKg / (1 + reps / 30) - (isAdded ? bw : 0);
+    const curKg =
+      typeof currentLoadKg === 'number' && currentLoadKg >= 0
+        ? currentLoadKg
+        : Math.max(0, targetLoadKg - next.delta * bw);
+    const diffKg = Math.max(0.5, targetLoadKg - curKg);
+    const diffDisplay =
+      unitWeight === 'lbs'
+        ? Math.max(1, Math.round(diffKg * 2.2046226218))
+        : Number(diffKg.toFixed(diffKg < 5 ? 1 : 0));
+    return `+${diffDisplay} ${unitWeight} → ${tierStr}`;
+  }
+
+  if (metricId === 'run_5k') {
+    const diffSec = Math.max(1, Math.round(Math.abs(next.delta) * 60));
+    return `-${formatMmSs(diffSec)} → ${tierStr}`;
+  }
+
+  if (metricId === 'dead_hang') {
+    const diffSec = Math.max(1, Math.round(Math.abs(next.delta)));
+    return `+${diffSec}s → ${tierStr}`;
+  }
+
+  if (metricId === 'sprint_400m') {
+    const diffSec = Math.max(0.1, Math.abs(next.delta));
+    return `-${diffSec.toFixed(diffSec < 1 ? 1 : 0)}s → ${tierStr}`;
+  }
+
+  if (REPS_METRIC_SET.has(metricId)) {
+    const diff = Math.max(1, Math.round(Math.abs(next.delta)));
+    return `+${diff} ${l('reps', 'rép.', 'تكرار')} → ${tierStr}`;
+  }
+
+  const absDelta = Math.abs(next.delta);
+  const formatted = Number.isInteger(absDelta) ? String(absDelta) : absDelta.toFixed(1).replace(/\.0$/, '');
+  return `+${formatted} ${unit} → ${tierStr}`;
+}
+
+export function formatCalendarDateLabel(
+  isoDate: string | null | undefined,
+  todayIso: string,
+  l: LocalePick
+): string {
+  if (!isoDate) return l('Today', 'Aujourd’hui', 'اليوم');
+  const clean = isoDate.slice(0, 10);
+  if (clean === todayIso) return l('Today', 'Aujourd’hui', 'اليوم');
+  const [y, m, d] = clean.split('-').map((n) => parseInt(n, 10));
+  if (!y || !m || !d) return clean;
+  const dateObj = new Date(y, m - 1, d);
+  try {
+    return dateObj.toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: y === parseInt(todayIso.slice(0, 4), 10) ? undefined : 'numeric',
+    });
+  } catch {
+    return clean;
+  }
 }
 
 export function isPublishedCohortMetric(metricId: string, age?: number | null): boolean {
@@ -75,9 +345,6 @@ export function formatNextMilestoneDelta(
   );
 }
 
-/**
- * Maps workspace equipment slugs (used by backend generator) to clean UI chips.
- */
 export const WORKSPACE_EQUIPMENT_OPTIONS = [
   'none',
   'pullup_bar',
@@ -128,9 +395,9 @@ export function recoveryBandLabel(
     case 'recovering':
       return l('Recovering', 'En récupération', 'يتعافى');
     case 'fatigued':
-      return l('Sore / Tired', 'Fatigué', 'مُرهق');
+      return l('Sore', 'Fatigué', 'مُرهق');
     default:
-      return l('Untracked', 'Non suivi', 'غير مسجل');
+      return l('—', '—', '—');
   }
 }
 

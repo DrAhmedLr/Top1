@@ -8,7 +8,7 @@ import {
   AppButton,
   AppCard,
   AppText,
-  RankBadge,
+  PercentageBadge,
   ScreenContainer,
   StackHeader,
 } from '../../components/ui';
@@ -52,20 +52,15 @@ export function ExerciseDetailScreen() {
       {ex ? (
         <>
           <AppCard style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-            <RankBadge tier={tier} division={rankInfo.division} size={58} />
+            <PercentageBadge tier={tier} size={58} />
             <View style={{ flex: 1, gap: 3 }}>
-              <AppText size="xxsm" weight="xbold" tone="constant">
-                {l('PERSONAL BEST', 'RECORD PERSONNEL', 'أفضل رقم شخصي')}
-              </AppText>
-              <AppText size="xl" weight="black">
+              <AppText size="xl" weight="black" tabular>
                 {rankEntry
-                  ? `${formatWeight(rankEntry.peakE1rmKg, unit)} ${l('est. 1RM', '1RM est.', '1RM تقريبي')}`
-                  : l('No logs yet', 'Aucun historique', 'لا توجد سجلات')}
+                  ? `${formatWeight(rankEntry.peakE1rmKg, unit)}`
+                  : '—'}
               </AppText>
               <AppText size="xsm" tone="sub">
-                {rankEntry
-                  ? rankInfo.label
-                  : l('Log a working set to track progress.', 'Enregistre une série pour suivre.', 'سجّل مجموعة لمتابعة تقدمك.')}
+                {rankEntry ? l('Est. 1RM', '1RM est.', '1RM تقريبي') : l('No logs', 'Aucun', 'لا يوجد')}
               </AppText>
             </View>
           </AppCard>

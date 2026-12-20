@@ -6,6 +6,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export type SoundId =
   | 'egg_shop'
   | 'tick'
+  | 'ruler_tick'
+  | 'tier_cross'
+  | 'pr_sparkle'
   | 'eggs_burst'
   | 'eggs_gained'
   | 'stat_card_1'
@@ -115,7 +118,13 @@ export function playSound(id: SoundId, volumeOverride?: number) {
   if (state.muted) return;
 
   const now = Date.now();
-  if (id === 'tick' && lastPlayedAt.tick && now - lastPlayedAt.tick < 80) {
+  if (id === 'tick' && lastPlayedAt.tick && now - lastPlayedAt.tick < 70) {
+    return;
+  }
+  if (id === 'ruler_tick' && lastPlayedAt.ruler_tick && now - lastPlayedAt.ruler_tick < 35) {
+    return;
+  }
+  if (id === 'tier_cross' && lastPlayedAt.tier_cross && now - lastPlayedAt.tier_cross < 180) {
     return;
   }
   lastPlayedAt[id] = now;
@@ -125,8 +134,21 @@ export function playSound(id: SoundId, volumeOverride?: number) {
   const v = Math.min(0.22, Math.max(0.02, (volumeOverride ?? 0.5) * 0.14));
 
   try {
-    if (id === 'tick') {
-      playTone(ctx, 520, 0.04, v * 0.55, 0, 'triangle');
+    if (id === 'ruler_tick') {
+      // Crisp 18ms mechanical detent click
+      playTone(ctx, 1180, 0.018, v * 0.38, 0, 'triangle');
+    } else if (id === 'tier_cross') {
+      // Ascending crystalline fifth when crossing a Top % tier
+      playTone(ctx, 587.33, 0.12, v * 0.9, 0, 'sine');
+      playTone(ctx, 880, 0.2, v * 1.0, 0.06, 'sine');
+    } else if (id === 'pr_sparkle') {
+      // Warm shimmering chord for new PR / milestone celebration
+      playTone(ctx, 523.25, 0.22, v * 0.9, 0, 'sine');
+      playTone(ctx, 659.25, 0.24, v * 0.9, 0.06, 'sine');
+      playTone(ctx, 783.99, 0.28, v * 0.95, 0.12, 'sine');
+      playTone(ctx, 1046.5, 0.38, v * 0.85, 0.18, 'sine');
+    } else if (id === 'tick') {
+      playTone(ctx, 620, 0.032, v * 0.45, 0, 'triangle');
     } else if (id === 'set_complete_1') {
       playTone(ctx, 587.33, 0.11, v, 0, 'sine');
       playTone(ctx, 880, 0.14, v * 0.85, 0.055, 'sine');
@@ -153,7 +175,32 @@ export function playSound(id: SoundId, volumeOverride?: number) {
 }
 
 export function playRankTierSting(_tier: string) {
-  playSound('rank_gold');
+  playSound('pr_sparkle');
+}
+
+/**
+ * Escalating musical harmonic cue as the athlete completes sets 1 -> 4+
+ * plus an extra sparkle harmonic on PR sets.
+ */
+const SET_BASE_FREQS = [523.25, 587.33, 659.25, 783.99, 880.0];
+export function playSetCompleteTone(setIndex: number, isPr = false) {
+  const state = useSoundscapeStore.getState();
+  if (state.muted) return;
+  const ctx = getWebAudioContext();
+  if (!ctx) return;
+  const idx = Math.max(0, Math.min(SET_BASE_FREQS.length - 1, setIndex));
+  const root = SET_BASE_FREQS[idx];
+  const v = 0.085;
+  try {
+    playTone(ctx, root, 0.12, v, 0, 'sine');
+    playTone(ctx, root * 1.498, 0.18, v * 0.85, 0.055, 'sine');
+    if (isPr) {
+      playTone(ctx, root * 2, 0.28, v * 0.9, 0.11, 'sine');
+      playTone(ctx, root * 2.5, 0.34, v * 0.65, 0.16, 'sine');
+    }
+  } catch {
+    // Non-fatal in restricted autoplay contexts
+  }
 }
 
 export function startMusicLoop(_id: SoundId) {

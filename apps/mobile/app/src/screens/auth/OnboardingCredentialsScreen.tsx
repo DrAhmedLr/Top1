@@ -39,7 +39,6 @@ export function OnboardingCredentialsScreen({ navigation }: Props) {
     onSuccess: async (data) => {
       setErrorMsg(null);
       await setSession(data);
-      // If a finished guest Day-1 workout is pending, InnerApp persists it reliably after mount switch
       if (!guestWorkout || guestWorkout.exercises.length === 0) {
         resetOnboardingDraft();
       }
@@ -53,9 +52,9 @@ export function OnboardingCredentialsScreen({ navigation }: Props) {
     if (!displayName.trim() || !email.trim() || password.length < 6) {
       setErrorMsg(
         l(
-          'Fill all 3 fields (password at least 6 characters).',
-          'Remplis les 3 champs (mot de passe : 6 caractères minimum).',
-          'يرجى تعبئة الحقول الثلاثة (كلمة المرور 6 أحرف على الأقل).'
+          'Fill all 3 fields (6+ character password).',
+          'Remplis les 3 champs (6 caractères min.).',
+          'يرجى تعبئة الحقول الثلاثة (6 أحرف على الأقل).'
         )
       );
       return;
@@ -102,7 +101,6 @@ export function OnboardingCredentialsScreen({ navigation }: Props) {
         draft.starterChallengeValue != null
           ? draft.starterChallengeValue
           : undefined,
-      pendingDuelCode: draft.pendingDuelCode ?? undefined,
       onboardingBenchmarks: saveConfirmedBenchmark
         ? [
             {
@@ -118,13 +116,13 @@ export function OnboardingCredentialsScreen({ navigation }: Props) {
   return (
     <View style={{ flex: 1 }}>
       <StackHeader
-        title={l('Save Your Progress', 'Sauvegarder ta progression', 'حفظ تقدمك')}
+        title={l('Save Progress', 'Sauvegarder', 'حفظ التقدم')}
         onBack={() => navigation.goBack()}
       />
       <ScreenContainer
         scroll
         safeTop={false}
-        contentStyle={{ paddingTop: 14, gap: 14, maxWidth: 460, alignSelf: 'center', width: '100%' }}
+        contentStyle={{ paddingTop: 18, gap: 14, maxWidth: 440, alignSelf: 'center', width: '100%' }}
       >
         {guestWorkout ? (
           <AppCard
@@ -132,65 +130,20 @@ export function OnboardingCredentialsScreen({ navigation }: Props) {
               flexDirection: 'row',
               alignItems: 'center',
               gap: 12,
-              borderColor: hexToRgba(c.check, 0.5),
+              borderColor: hexToRgba(c.check, 0.4),
               backgroundColor: hexToRgba(c.check, 0.12),
             }}
           >
-            <Ionicons name="checkmark-circle" size={26} color={c.check} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <AppText size="sm" weight="black" tone="check">
-                {l('Day-1 Workout Complete!', 'Séance Jour 1 terminée !', 'اكتمل تمرين اليوم الأول!')}
-              </AppText>
-              <AppText size="xsm" tone="sub">
-                {guestWorkout.totalSets} {l('sets', 'séries', 'مجموعات')} ·{' '}
-                {formatWeight(guestWorkout.totalVolumeKg, draft.unitWeight)} —{' '}
-                {l(
-                  'create your private account to keep it.',
-                  'crée ton compte privé pour la conserver.',
-                  'أنشئ حسابك الخاص للاحتفاظ بها.'
-                )}
-              </AppText>
-            </View>
-          </AppCard>
-        ) : null}
-
-        {draft.pendingDuelCode ? (
-          <AppCard
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              backgroundColor: hexToRgba(c.constant, 0.12),
-              borderColor: hexToRgba(c.constant, 0.4),
-            }}
-          >
-            <Ionicons name="trophy-outline" size={20} color={c.constant} />
-            <AppText size="xsm" weight="bold" style={{ flex: 1 }}>
-              {l(
-                `Duel ${draft.pendingDuelCode} will connect automatically on signup.`,
-                `Le duel ${draft.pendingDuelCode} sera lié automatiquement.`,
-                `سيتم ربط التحدي ${draft.pendingDuelCode} تلقائياً عند التسجيل.`
-              )}
+            <Ionicons name="checkmark-circle" size={24} color={c.check} />
+            <AppText size="sm" weight="bold" tone="check" style={{ flex: 1 }}>
+              {guestWorkout.totalSets} {l('sets', 'séries', 'مجموعات')} · {formatWeight(guestWorkout.totalVolumeKg, draft.unitWeight)}
             </AppText>
           </AppCard>
         ) : null}
 
-        <View style={{ gap: 4 }}>
-          <AppText size="xl" weight="black">
-            {l('Create your private account', 'Crée ton compte privé', 'أنشئ حسابك الخاص')}
-          </AppText>
-          <AppText size="sm" tone="sub">
-            {l(
-              'Your workouts and baselines stay private by default. Handle is generated automatically.',
-              'Tes séances et repères restent privés par défaut. Ton identifiant est créé automatiquement.',
-              'تمارينك ونتائجك خاصة افتراضياً. يتم إنشاء اسم المستخدم تلقائياً.'
-            )}
-          </AppText>
-        </View>
-
         <AppCard style={{ gap: 14 }}>
           <AppInput
-            label={l('Your Name', 'Ton prénom', 'اسمك')}
+            label={l('Name', 'Prénom', 'الاسم')}
             placeholder="Alex"
             leftIconName="person-outline"
             value={displayName}
@@ -207,7 +160,7 @@ export function OnboardingCredentialsScreen({ navigation }: Props) {
           />
           <AppInput
             label={l('Password', 'Mot de passe', 'كلمة المرور')}
-            placeholder={l('At least 6 characters', 'Au moins 6 caractères', '6 أحرف على الأقل')}
+            placeholder={l('6+ characters', '6 caractères min.', '6 أحرف على الأقل')}
             isPassword
             leftIconName="lock-closed-outline"
             value={password}
@@ -223,13 +176,14 @@ export function OnboardingCredentialsScreen({ navigation }: Props) {
           <AppButton
             title={
               guestWorkout
-                ? l('Save My Day-1 Workout', 'Sauvegarder ma séance Jour 1', 'حفظ تمرين اليوم الأول')
+                ? l('Save Workout', 'Sauvegarder', 'حفظ التمرين')
                 : l('Create Account', 'Créer mon compte', 'إنشاء الحساب')
             }
             size="lg"
             loading={signUpMutation.isPending}
             onPress={handleCreate}
             fullWidth
+            pill
           />
         </AppCard>
       </ScreenContainer>

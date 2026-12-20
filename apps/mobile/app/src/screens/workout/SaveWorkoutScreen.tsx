@@ -2,15 +2,15 @@ import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
 import { formatDuration, formatWeight } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
-import { DuelModal } from '../../components/social/DuelModal';
+import { ConfettiOverlay } from '../../components/fx/ConfettiOverlay';
 import {
   AppButton,
   AppCard,
   AppInput,
   AppText,
+  PercentageBadge,
   ScreenContainer,
   StackHeader,
   useAppAlert,
@@ -20,7 +20,6 @@ import type { MainStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../stores/authStore';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { useTheme } from '../../theme/ThemeProvider';
-import { hexToRgba, RADII } from '../../theme/tokens';
 import { notifySuccess } from '../../utils/haptics';
 import { playSound } from '../../utils/soundscape';
 
@@ -39,27 +38,20 @@ export function SaveWorkoutScreen() {
   const resetSession = useWorkoutStore((s) => s.resetSession);
 
   const [showDetails, setShowDetails] = useState(false);
-  const [title, setTitle] = useState(session?.title ?? 'Workout Session');
+  const [title, setTitle] = useState(session?.title ?? 'Workout');
   const [notes, setNotes] = useState('');
-  const [duelOpen, setDuelOpen] = useState(false);
 
   const [savedSummary, setSavedSummary] = useState<{
     totalVolumeKg: number;
     totalSets: number;
     prCount: number;
-    tierLabel: string | null;
+    topPercent: number | null;
   } | null>(null);
 
   const createPost = trpc.post.create.useMutation({
     onSuccess: async (res) => {
       notifySuccess();
-      playSound('workout_complete');
-      setSavedSummary({
-        totalVolumeKg: res.totalVolumeKg,
-        totalSets: res.totalSets,
-        prCount: res.prCount,
-        tierLabel: res.top1Impact?.tierLabel ?? null,
-      });
+      playSound('pr_sparkle', 0.8);
       resetSession();
       void utils.post.myHistory.invalidate();
       void utils.post.getPreviousSets.invalidate();
@@ -67,18 +59,27 @@ export function SaveWorkoutScreen() {
       void utils.physiology.getBodyReport.invalidate();
       void utils.coach.getTodayDecision.invalidate();
       void utils.coach.listPrograms.invalidate();
-      void utils.duel.listMine.invalidate();
       void utils.gamification.getWeeklyReport.invalidate();
+
+      let nextTopPct: number | null = user?.overallTopPercent ?? null;
       try {
         const fresh = await utils.user.me.fetch();
         setUser(fresh);
+        nextTopPct = fresh.overallTopPercent ?? nextTopPct;
       } catch {
         // non-blocking
       }
+
+      setSavedSummary({
+        totalVolumeKg: res.totalVolumeKg,
+        totalSets: res.totalSets,
+        prCount: res.prCount,
+        topPercent: nextTopPct,
+      });
     },
     onError: (err) => {
       showAlert({
-        title: l('Could not save workout', 'Sauvegarde impossible', 'تعذر حفظ التمرين'),
+        title: l('Could not save', 'Erreur', 'تعذر الحفظ'),
         message: err.message,
       });
     },
@@ -87,16 +88,12 @@ export function SaveWorkoutScreen() {
   if (!session && !savedSummary) {
     return (
       <ScreenContainer>
-        <StackHeader title={l('Save Workout', 'Enregistrer', 'حفظ التمرين')} />
-        <AppCard style={{ gap: 12 }}>
-          <AppText size="md" weight="bold">
-            {l('No active workout to save.', 'Aucune séance en cours à sauvegarder.', 'لا يوجد تمرين نشط للحفظ.')}
-          </AppText>
-          <AppButton
-            title={l('Back to Today', 'Retour', 'العودة')}
-            onPress={() => navigation.navigate('BottomNavTabs', { screen: 'HomeTab' })}
-          />
-        </AppCard>
+        <StackHeader title={l('Workout', 'Séance', 'تمرين')} />
+        <AppButton
+          title={l('Done', 'Terminé', 'تم')}
+          onPress={() => navigation.navigate('BottomNavTabs', { screen: 'HomeTab' })}
+          pill
+        />
       </ScreenContainer>
     );
   }
@@ -123,17 +120,7 @@ export function SaveWorkoutScreen() {
     ) ?? 0;
 
   const handleSave = () => {
-    if (!session || totalCompletedSets === 0) {
-      showAlert({
-        title: l('Check off at least one set', 'Coche au moins une série', 'حدّد مجموعة واحدة على الأقل'),
-        message: l(
-          'Only completed sets are saved.',
-          'Seules les séries cochées sont enregistrées.',
-          'يتم حفظ المجموعات المؤكدة فقط.'
-        ),
-      });
-      return;
-    }
+    if (!session || totalCompletedSets === 0) return;
 
     const formatted = session.exercises
       .filter((ex) => ex.sets.some((s) => s.isCompleted && (s.reps > 0 || (s.durationSeconds ?? 0) > 0)))
@@ -156,7 +143,7 @@ export function SaveWorkoutScreen() {
 
     createPost.mutate({
       clientSessionId: session.clientSessionId,
-      title: title.trim() || 'Workout Session',
+      title: title.trim() || 'Workout',
       caption: '',
       notes: notes.trim(),
       presetId: session.presetId,
@@ -168,36 +155,19 @@ export function SaveWorkoutScreen() {
   };
 
   return (
-    <ScreenContainer scroll contentStyle={{ maxWidth: 520, alignSelf: 'center', width: '100%', gap: 14 }}>
+    <ScreenContainer scroll contentStyle={{ maxWidth: 480, alignSelf: 'center', width: '100%', gap: 14 }}>
+      <ConfettiOverlay visible={Boolean(savedSummary)} count={36} />
       <StackHeader
-        title={savedSummary ? l('Workout Saved', 'Séance enregistrée', 'تم حفظ التمرين') : l('Save Workout', 'Enregistrer la séance', 'حفظ التمرين')}
-        subtitle={l('Saved privately to your training log', 'Enregistré en privé dans ton journal', 'محفوظ بشكل خاص في سجل تمارينك')}
+        title={savedSummary ? l('Workout Saved', 'Séance enregistrée', 'تم الحفظ') : l('Finish Workout', 'Terminer', 'إنهاء التمرين')}
       />
 
       {savedSummary ? (
-        <AppCard
-          glowColor={c.check}
-          style={{ gap: 16, alignItems: 'center', paddingVertical: 26 }}
-        >
-          <View
-            style={{
-              width: 60,
-              height: 60,
-              borderRadius: 30,
-              backgroundColor: hexToRgba(c.check, 0.16),
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Ionicons name="checkmark" size={34} color={c.check} />
-          </View>
-          <AppText size="xxl" weight="black" align="center">
-            {l('Logged & Synced', 'Séance validée', 'تم التسجيل بنجاح')}
-          </AppText>
+        <AppCard glowColor={c.check} style={{ gap: 20, alignItems: 'center', paddingVertical: 30 }}>
+          <PercentageBadge topPercent={savedSummary.topPercent} size={104} showShine floating />
 
           <View style={{ flexDirection: 'row', gap: 16, width: '100%', justifyContent: 'space-around' }}>
             <View style={{ alignItems: 'center' }}>
-              <AppText size="xl" weight="black" tone="constant">
+              <AppText size="xl" weight="black" tone="constant" tabular>
                 {savedSummary.totalSets}
               </AppText>
               <AppText size="xsm" tone="sub">
@@ -205,7 +175,7 @@ export function SaveWorkoutScreen() {
               </AppText>
             </View>
             <View style={{ alignItems: 'center' }}>
-              <AppText size="xl" weight="black">
+              <AppText size="xl" weight="black" tabular>
                 {formatWeight(savedSummary.totalVolumeKg, unit)}
               </AppText>
               <AppText size="xsm" tone="sub">
@@ -213,59 +183,36 @@ export function SaveWorkoutScreen() {
               </AppText>
             </View>
             <View style={{ alignItems: 'center' }}>
-              <AppText size="xl" weight="black" tone="check">
+              <AppText size="xl" weight="black" tone="check" tabular>
                 {savedSummary.prCount}
               </AppText>
               <AppText size="xsm" tone="sub">
-                {l('New PRs', 'Records', 'أرقام قياسية')}
+                PRs
               </AppText>
             </View>
           </View>
 
-          {savedSummary.tierLabel && savedSummary.tierLabel !== 'Unranked' ? (
-            <View
-              style={{
-                paddingHorizontal: 14,
-                paddingVertical: 7,
-                borderRadius: RADII.pill,
-                backgroundColor: hexToRgba(c.constant, 0.14),
-              }}
-            >
-              <AppText size="xsm" weight="bold" tone="constant">
-                {l('Updated standing', 'Classement mis à jour', 'تم تحديث التصنيف')}: {savedSummary.tierLabel}
-              </AppText>
-            </View>
-          ) : null}
-
-          <View style={{ gap: 8, width: '100%' }}>
-            <AppButton
-              title={l('Done', 'Terminé', 'تم')}
-              size="lg"
-              onPress={() => navigation.navigate('BottomNavTabs', { screen: 'HomeTab' })}
-              fullWidth
-            />
-            <AppButton
-              title={l('Challenge a Friend', 'Défier un ami', 'تحدَّ صديقاً')}
-              variant="secondary"
-              size="sm"
-              onPress={() => setDuelOpen(true)}
-              fullWidth
-            />
-          </View>
+          <AppButton
+            title={l('Done', 'Terminé', 'تم')}
+            size="lg"
+            pill
+            onPress={() => navigation.navigate('BottomNavTabs', { screen: 'HomeTab' })}
+            fullWidth
+          />
         </AppCard>
       ) : session ? (
         <>
-          <AppCard style={{ flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 18 }}>
+          <AppCard style={{ flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 20 }}>
             <View style={{ alignItems: 'center' }}>
-              <AppText size="xl" weight="black" tone="constant">
+              <AppText size="xl" weight="black" tone="constant" tabular>
                 {formatDuration(durationSeconds)}
               </AppText>
               <AppText size="xsm" tone="sub">
-                {l('Duration', 'Durée', 'المدة')}
+                {l('Time', 'Durée', 'المدة')}
               </AppText>
             </View>
             <View style={{ alignItems: 'center' }}>
-              <AppText size="xl" weight="black">
+              <AppText size="xl" weight="black" tabular>
                 {totalCompletedSets}
               </AppText>
               <AppText size="xsm" tone="sub">
@@ -273,7 +220,7 @@ export function SaveWorkoutScreen() {
               </AppText>
             </View>
             <View style={{ alignItems: 'center' }}>
-              <AppText size="xl" weight="black" tone="check">
+              <AppText size="xl" weight="black" tone="check" tabular>
                 {formatWeight(totalVolumeKg, unit)}
               </AppText>
               <AppText size="xsm" tone="sub">
@@ -283,8 +230,9 @@ export function SaveWorkoutScreen() {
           </AppCard>
 
           <AppButton
-            title={l('Save Workout Privately', 'Enregistrer en privé', 'حفظ التمرين بشكل خاص')}
+            title={l('Save Workout', 'Enregistrer', 'حفظ التمرين')}
             size="lg"
+            pill
             loading={createPost.isPending}
             onPress={handleSave}
             fullWidth
@@ -294,33 +242,30 @@ export function SaveWorkoutScreen() {
             onPress={() => setShowDetails((v) => !v)}
             style={{ alignSelf: 'center', paddingVertical: 6 }}
           >
-            <AppText size="xsm" weight="bold" tone="sub">
+            <AppText size="xsm" weight="semibold" tone="sub">
               {showDetails
-                ? l('Hide title & private notes ▲', 'Masquer titre & notes ▲', 'إخفاء العنوان والملاحظات ▲')
-                : l('Edit title or add private notes ▼', 'Modifier le titre ou ajouter une note ▼', 'تعديل العنوان أو إضافة ملاحظة ▼')}
+                ? l('Hide notes', 'Masquer', 'إخفاء')
+                : l('Title & notes', 'Titre & notes', 'العنوان والملاحظات')}
             </AppText>
           </Pressable>
 
           {showDetails ? (
             <AppCard style={{ gap: 12 }}>
               <AppInput
-                label={l('Session Title', 'Titre', 'العنوان')}
+                label={l('Title', 'Titre', 'العنوان')}
                 value={title}
                 onChangeText={setTitle}
               />
               <AppInput
-                label={l('Private Notes (only visible to you)', 'Notes privées', 'ملاحظات خاصة')}
+                label={l('Notes', 'Notes', 'ملاحظات')}
                 value={notes}
                 onChangeText={setNotes}
                 multiline
-                placeholder={l('Cues, sleep, next target...', 'Consignes, sensations...', 'ملاحظاتك...')}
               />
             </AppCard>
           ) : null}
         </>
       ) : null}
-
-      <DuelModal visible={duelOpen} onClose={() => setDuelOpen(false)} />
     </ScreenContainer>
   );
 }

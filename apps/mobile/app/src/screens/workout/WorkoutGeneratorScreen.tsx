@@ -85,14 +85,7 @@ export function WorkoutGeneratorScreen() {
 
   return (
     <ScreenContainer scroll>
-      <StackHeader
-        title={l('Build a Session', 'Composer une séance', 'توليد جلسة')}
-        subtitle={l(
-          'Uses your saved gear and recovery state',
-          'Adaptée à ton matériel et ta récupération',
-          'مخصصة لمعداتك وحالة تعافيك'
-        )}
-      />
+      <StackHeader title={l('Workout Builder', 'Composer', 'توليد جلسة')} />
 
       <AppCard style={{ gap: 14 }}>
         <SegmentedControl
@@ -129,8 +122,8 @@ export function WorkoutGeneratorScreen() {
         ) : null}
 
         <View style={{ gap: 6 }}>
-          <AppText size="xxsm" weight="bold" tone="sub">
-            {l('TIME AVAILABLE', 'TEMPS DISPONIBLE', 'الوقت المتاح')}
+          <AppText size="xsm" weight="semibold" tone="sub">
+            {l('Duration', 'Durée', 'المدة')}
           </AppText>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             {DURATIONS.map((d) => {
@@ -169,8 +162,8 @@ export function WorkoutGeneratorScreen() {
         />
 
         <View style={{ gap: 6 }}>
-          <AppText size="xxsm" weight="bold" tone="sub">
-            {l('EQUIPMENT', 'MATÉRIEL', 'المعدات')}
+          <AppText size="xsm" weight="semibold" tone="sub">
+            {l('Equipment', 'Matériel', 'المعدات')}
           </AppText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {EQUIPMENT_CHOICES.map((eq) => {

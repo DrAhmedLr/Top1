@@ -159,3 +159,30 @@ export function useBumpSpring() {
 
   return { scale, bump };
 }
+
+/**
+ * Tactile Apple spring-scale press hook (0.97 on press, crisp spring release)
+ */
+export function useSpringScale(pressedScale = 0.97) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const onPressIn = () => {
+    Animated.spring(scale, {
+      toValue: pressedScale,
+      friction: 7,
+      tension: 340,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  };
+
+  const onPressOut = () => {
+    Animated.spring(scale, {
+      toValue: 1,
+      friction: 6,
+      tension: 280,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  };
+
+  return { scale, onPressIn, onPressOut };
+}
