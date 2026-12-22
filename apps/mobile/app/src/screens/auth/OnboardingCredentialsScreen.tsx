@@ -18,6 +18,8 @@ import { useAuthStore } from '../../stores/authStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba } from '../../theme/tokens';
 
+import { formatTopPercent } from '../../utils/tierPresentation';
+
 type Props = NativeStackScreenProps<AuthStackParamList, 'OnboardingCredentials'>;
 
 export function OnboardingCredentialsScreen({ navigation }: Props) {
@@ -69,10 +71,32 @@ export function OnboardingCredentialsScreen({ navigation }: Props) {
       }
     })();
 
+    const savedList = Object.values(draft.savedChecks ?? {});
+    const starterChallenges = savedList
+      .filter((chk) => Number.isFinite(chk.value) && chk.value > 0)
+      .map((chk) => ({
+        metricId: chk.metricId,
+        value: chk.value,
+        loadKg: chk.mode === 'weight_reps' ? chk.loadKg : undefined,
+        reps: chk.mode === 'weight_reps' ? chk.reps : undefined,
+      }));
+
+    const onboardingBenchmarks = savedList
+      .filter((chk) => chk.mode === 'weight_reps' || chk.mode === 'reps')
+      .map((chk) => ({
+        exerciseId: chk.exerciseId,
+        weightKg: chk.mode === 'weight_reps' ? Math.max(0, chk.loadKg ?? 0) : 0,
+        reps:
+          chk.mode === 'weight_reps'
+            ? Math.max(1, Math.min(30, Math.round(chk.reps ?? 1)))
+            : Math.max(1, Math.min(30, Math.round(chk.value))),
+      }));
+
     const saveConfirmedBenchmark =
-      draft.benchmarkConfirmedByUser === true &&
-      !draft.benchmarkIsDemoExample &&
-      draft.benchmarkReps > 0;
+      starterChallenges.length > 0 ||
+      (draft.benchmarkConfirmedByUser === true &&
+        !draft.benchmarkIsDemoExample &&
+        draft.benchmarkReps > 0);
 
     signUpMutation.mutate({
       displayName: displayName.trim(),
@@ -93,7 +117,7 @@ export function OnboardingCredentialsScreen({ navigation }: Props) {
       focusMuscles: [],
       notificationsEnabled: false,
       onboardingVariant: 'challenge_first_v1',
-      benchmarkConfirmedByUser: draft.benchmarkConfirmedByUser && !draft.benchmarkIsDemoExample,
+      benchmarkConfirmedByUser: saveConfirmedBenchmark,
       starterChallengeMetricId: draft.starterChallengeMetricId,
       starterChallengeValue:
         draft.benchmarkConfirmedByUser &&
@@ -101,15 +125,19 @@ export function OnboardingCredentialsScreen({ navigation }: Props) {
         draft.starterChallengeValue != null
           ? draft.starterChallengeValue
           : undefined,
-      onboardingBenchmarks: saveConfirmedBenchmark
-        ? [
-            {
-              exerciseId: draft.benchmarkExerciseId,
-              weightKg: Math.max(0, draft.benchmarkWeightKg),
-              reps: draft.benchmarkReps,
-            },
-          ]
-        : undefined,
+      starterChallenges: starterChallenges.length > 0 ? starterChallenges : undefined,
+      onboardingBenchmarks:
+        onboardingBenchmarks.length > 0
+          ? onboardingBenchmarks
+          : saveConfirmedBenchmark && draft.benchmarkReps > 0
+            ? [
+                {
+                  exerciseId: draft.benchmarkExerciseId,
+                  weightKg: Math.max(0, draft.benchmarkWeightKg),
+                  reps: Math.min(30, draft.benchmarkReps),
+                },
+              ]
+            : undefined,
     });
   };
 
@@ -124,6 +152,34 @@ export function OnboardingCredentialsScreen({ navigation }: Props) {
         safeTop={false}
         contentStyle={{ paddingTop: 18, gap: 14, maxWidth: 440, alignSelf: 'center', width: '100%' }}
       >
+        {Object.keys(draft.savedChecks ?? {}).length > 0 ? (
+          <AppCard
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              borderColor: hexToRgba(c.constant, 0.35),
+              backgroundColor: hexToRgba(c.constant, 0.1),
+            }}
+          >
+            <Ionicons name="checkmark-circle" size={20} color={c.constant} />
+            <AppText size="sm" weight="bold" tone="constant" style={{ flex: 1 }} tabular>
+              {(() => {
+                const arr = Object.values(draft.savedChecks ?? {});
+                const avgPct =
+                  10 **
+                  (arr.reduce((s, ch) => s + Math.log10(Math.max(0.01, Math.min(100, ch.topPercent))), 0) /
+                    arr.length);
+                return l(
+                  `${arr.length} checks saved · ${formatTopPercent(avgPct)}`,
+                  `${arr.length} tests enregistrés · ${formatTopPercent(avgPct)}`,
+                  `${arr.length} اختبارات محفوظة · ${formatTopPercent(avgPct)}`
+                );
+              })()}
+            </AppText>
+          </AppCard>
+        ) : null}
+
         {guestWorkout ? (
           <AppCard
             style={{

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { trpc } from '../../api/trpc';
+import { PercentProtocolView } from '../../components/rank/PercentProtocolView';
 import {
   AppButton,
   AppCard,
@@ -14,10 +15,12 @@ import {
 } from '../../components/ui';
 import { useLocale } from '../../i18n/LocaleProvider';
 import type { MainStackParamList } from '../../navigation/types';
+import { useAuthStore } from '../../stores/authStore';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
 import { selectionHaptic } from '../../utils/haptics';
+import { computePercentUpgradeProtocol } from '../../utils/percentOptimizer';
 import { shortMetricName } from '../../utils/tierPresentation';
 
 const GOAL_CANDIDATES = [
@@ -34,14 +37,18 @@ const WEEK_CHOICES = [4, 8, 12, 16] as const;
 export function CoachHubScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
-  const { locale, l } = useLocale();
-  const localeIdx = locale === 'fr' ? 1 : locale === 'ar' ? 2 : 0;
+  const { l } = useLocale();
   const { showAlert } = useAppAlert();
   const utils = trpc.useUtils();
   const route = useRoute<RouteProp<MainStackParamList, 'CoachHub'>>();
   const startFromPreset = useWorkoutStore((s) => s.startFromPreset);
+  const user = useAuthStore((s) => s.user);
+  const optimizerPrefs = useAuthStore((s) => s.optimizerPrefs);
+  const patchOptimizerPrefs = useAuthStore((s) => s.patchOptimizerPrefs);
 
-  const [tab, setTab] = useState<'goals' | 'today'>(route.params?.initialTab ?? 'goals');
+  const [tab, setTab] = useState<'protocol' | 'goals'>(() =>
+    route.params?.initialTab === 'goals' ? 'goals' : 'protocol'
+  );
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [newGoal, setNewGoal] = useState(GOAL_CANDIDATES[0]);
   const [baseline, setBaseline] = useState(GOAL_CANDIDATES[0].defaultBase);
@@ -49,7 +56,7 @@ export function CoachHubScreen() {
   const [weeks, setWeeks] = useState<number>(8);
   const [daysPerWeek, setDaysPerWeek] = useState<1 | 2 | 3>(3);
 
-  const decisionQuery = trpc.coach.getTodayDecision.useQuery({});
+  const metricsQuery = trpc.top1.listMetrics.useQuery();
   const programsQuery = trpc.coach.listPrograms.useQuery();
 
   const createGoalMutation = trpc.coach.createGoalProgram.useMutation({
@@ -62,23 +69,60 @@ export function CoachHubScreen() {
     onError: (err) => showAlert({ title: l('Error', 'Erreur', 'خطأ'), message: err.message }),
   });
 
+  const protocol = useMemo(() => {
+    const checkInputs = (metricsQuery.data?.items ?? [])
+      .filter(
+        (m) =>
+          m.currentValue !== null &&
+          typeof m.progress?.modelTopPercent === 'number'
+      )
+      .map((m) => ({
+        metricId: m.id,
+        value: m.currentValue!,
+        topPercent: m.progress!.modelTopPercent as number,
+      }));
+    return computePercentUpgradeProtocol({
+      bodyweightKg: user?.bodyweightKg ?? 75,
+      sex: user?.rankingSex ?? 'Male',
+      age: user?.age ?? 24,
+      unitWeight: user?.unitWeight ?? 'kg',
+      checks: checkInputs,
+      prefs: optimizerPrefs,
+      l,
+    });
+  }, [metricsQuery.data, user?.bodyweightKg, user?.rankingSex, user?.age, user?.unitWeight, optimizerPrefs, l]);
+
   const programs = programsQuery.data?.programs ?? [];
-  const decision = decisionQuery.data?.decision ?? null;
 
   return (
     <ScreenContainer scroll>
-      <StackHeader title={l('Goals', 'Objectifs', 'الأهداف')} />
+      <StackHeader title={l('% Optimizer', 'Optimiseur %', 'محسّن %')} />
 
       <SegmentedControl
         value={tab}
         onChange={setTab}
         options={[
+          { label: l('Protocol', 'Protocole', 'الخطة'), value: 'protocol' },
           { label: l('Goals', 'Objectifs', 'الأهداف'), value: 'goals' },
-          { label: l('Today', 'Aujourd’hui', 'اليوم'), value: 'today' },
         ]}
       />
 
-      {tab === 'goals' ? (
+      {tab === 'protocol' ? (
+        <View style={{ gap: 14 }}>
+          <PercentProtocolView
+            protocol={protocol}
+            prefs={optimizerPrefs}
+            onPatchPrefs={patchOptimizerPrefs}
+          />
+          <AppButton
+            title={l('Start Top-Leverage Session', 'Lancer la séance prioritaire', 'ابدأ الجلسة الأعلى أثراً')}
+            size="lg"
+            pill
+            fullWidth
+            onPress={() => startFromPreset(protocol.topSessionPreset)}
+          />
+        </View>
+      ) : (
         <View style={{ gap: 12 }}>
           <AppButton
             title={l('+ New Goal', '+ Nouvel objectif', '+ هدف جديد')}
@@ -107,69 +151,6 @@ export function CoachHubScreen() {
               </AppCard>
             );
           })}
-        </View>
-      ) : (
-        <View style={{ gap: 12 }}>
-          {decision ? (
-            <AppCard style={{ gap: 12 }}>
-              <AppText size="lg" weight="black">
-                {decision.athleteSentence[localeIdx]}
-              </AppText>
-              {decision.recommended ? (
-                <View style={{ padding: 12, borderRadius: RADII.input, backgroundColor: c.thirdBg, gap: 4 }}>
-                  <AppText size="md" weight="bold">
-                    {decision.recommended.exercise[localeIdx]}
-                  </AppText>
-                  <AppText size="xsm" tone="constant" weight="bold" tabular>
-                    {decision.recommended.sets} × {decision.recommended.amount}{' '}
-                    {decision.recommended.loadKg > 0 ? `@ ${decision.recommended.loadKg} kg` : ''} ·{' '}
-                    {decision.recommended.totalMinutes}m
-                  </AppText>
-                </View>
-              ) : null}
-              {decision.recommended ? (
-                <AppButton
-                  title={l('Start', 'Lancer', 'ابدأ')}
-                  pill
-                  onPress={() => {
-                    const rec = decision.recommended!;
-                    const isTimed = rec.mode === 'seconds';
-                    startFromPreset({
-                      name: rec.exercise[localeIdx],
-                      exercises: [
-                        {
-                          exerciseId:
-                            decision.affectedGoal.metric === 'bench_1rm'
-                              ? 'ex_bench_press'
-                              : decision.affectedGoal.metric === 'squat_1rm'
-                                ? 'ex_squat'
-                                : decision.affectedGoal.metric === 'pullups'
-                                  ? 'ex_pull_ups'
-                                  : decision.affectedGoal.metric === 'dips'
-                                    ? 'ex_dips'
-                                    : decision.affectedGoal.metric === 'dead_hang'
-                                      ? 'apk_dead_hang'
-                                      : 'ex_push_ups',
-                          exerciseName: rec.exercise[localeIdx],
-                          equipment: rec.loadKg > 0 ? 'Barbell' : 'Bodyweight',
-                          primaryMuscles: ['Upper Chest'],
-                          trackingMode: isTimed ? 'seconds' : rec.loadKg > 0 ? 'weight_reps' : 'reps_only',
-                          restSeconds: rec.restSeconds,
-                          targetSets: Array.from({ length: rec.sets }, () => ({
-                            weightKg: rec.loadKg,
-                            reps: isTimed ? 0 : rec.amount,
-                            durationSeconds: isTimed ? rec.amount : null,
-                            setType: 'normal' as const,
-                          })),
-                        },
-                      ],
-                    });
-                  }}
-                  fullWidth
-                />
-              ) : null}
-            </AppCard>
-          ) : null}
         </View>
       )}
 
@@ -207,7 +188,6 @@ export function CoachHubScreen() {
             })}
           </View>
 
-          {/* Current & Target Steppers */}
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1, padding: 12, borderRadius: 14, backgroundColor: c.thirdBg, alignItems: 'center', gap: 6 }}>
               <AppText size="xxsm" weight="semibold" tone="sub">{l('Now', 'Actuel', 'الآن')}</AppText>
@@ -236,7 +216,6 @@ export function CoachHubScreen() {
             </View>
           </View>
 
-          {/* Week Chips */}
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {WEEK_CHOICES.map((w) => {
               const active = weeks === w;
@@ -260,7 +239,6 @@ export function CoachHubScreen() {
             })}
           </View>
 
-          {/* Days / week */}
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {([1, 2, 3] as const).map((d) => (
               <Pressable

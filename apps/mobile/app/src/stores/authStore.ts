@@ -87,6 +87,32 @@ export interface CompletedGuestWorkout {
   }>;
 }
 
+export interface SavedOnboardingCheck {
+  metricId: string;
+  exerciseId: string;
+  mode: 'reps' | 'seconds' | 'weight_reps' | 'minutes';
+  value: number;
+  loadKg?: number;
+  reps?: number;
+  topPercent: number;
+  updatedAt: string;
+}
+
+export interface OptimizerPreferences {
+  equipmentTier: 'bodyweight' | 'dumbbells' | 'gym';
+  daysPerWeek: 2 | 3 | 4 | 5;
+  includeNutrition: boolean;
+  includeSupplements: boolean;
+  bodyCompGoal: 'auto' | 'lean_cut' | 'recomp' | 'lean_gain';
+  targetRpe: number;
+  sessionMinutes: 20 | 35 | 50;
+}
+
+export interface DailyProtocolChecks {
+  dateIso: string;
+  completedIds: string[];
+}
+
 export interface OnboardingDraft {
   displayName: string;
   fitnessGoal: 'build_muscle' | 'get_stronger' | 'lose_fat' | 'athletic';
@@ -102,6 +128,8 @@ export interface OnboardingDraft {
   equipmentTier: 'bodyweight' | 'dumbbells' | 'gym';
   focusMuscles: string[];
   onboardingStep: number;
+  onboardingBeat: 1 | 2 | 3;
+  savedChecks: Record<string, SavedOnboardingCheck>;
   starterChallengeMetricId: string;
   starterChallengeValue: number | null;
   benchmarkExerciseId: string;
@@ -116,6 +144,21 @@ export interface OnboardingDraft {
   notificationsEnabled: boolean;
 }
 
+export const DEFAULT_OPTIMIZER_PREFS: OptimizerPreferences = {
+  equipmentTier: 'gym',
+  daysPerWeek: 3,
+  includeNutrition: true,
+  includeSupplements: true,
+  bodyCompGoal: 'auto',
+  targetRpe: 8,
+  sessionMinutes: 35,
+};
+
+const DEFAULT_DAILY_PROTOCOL_CHECKS: DailyProtocolChecks = {
+  dateIso: '',
+  completedIds: [],
+};
+
 const DEFAULT_ONBOARDING_DRAFT: OnboardingDraft = {
   displayName: '',
   fitnessGoal: 'build_muscle',
@@ -127,10 +170,12 @@ const DEFAULT_ONBOARDING_DRAFT: OnboardingDraft = {
   bodyweightKg: 75,
   unitWeight: 'kg',
   unitMeasure: 'cm',
-  selectedEquipment: ['Bodyweight'],
-  equipmentTier: 'bodyweight',
+  selectedEquipment: ['Barbell', 'Dumbbell', 'Cable', 'Machine', 'Bodyweight'],
+  equipmentTier: 'gym',
   focusMuscles: ['Upper Chest', 'Lats', 'Quadriceps'],
   onboardingStep: 0,
+  onboardingBeat: 1,
+  savedChecks: {},
   starterChallengeMetricId: 'pushups',
   starterChallengeValue: null,
   benchmarkExerciseId: 'ex_push_ups',
@@ -158,6 +203,8 @@ interface AuthState {
   isHydrated: boolean;
   passwordResetMode: boolean;
   onboardingDraft: OnboardingDraft;
+  optimizerPrefs: OptimizerPreferences;
+  dailyProtocolChecks: DailyProtocolChecks;
   setHydrated: (hydrated: boolean) => void;
   setPasswordResetMode: (active: boolean) => void;
   setSession: (payload: {
@@ -170,6 +217,9 @@ interface AuthState {
   setUser: (user: UserProfile) => void;
   clearSession: () => Promise<void>;
   patchOnboardingDraft: (partial: Partial<OnboardingDraft>) => void;
+  saveOnboardingCheck: (check: SavedOnboardingCheck) => void;
+  patchOptimizerPrefs: (partial: Partial<OptimizerPreferences>) => void;
+  toggleDailyProtocolItem: (dateIso: string, itemId: string) => void;
   resetOnboardingDraft: () => void;
 }
 
@@ -181,6 +231,8 @@ export const useAuthStore = create<AuthState>()(
       isHydrated: false,
       passwordResetMode: false,
       onboardingDraft: DEFAULT_ONBOARDING_DRAFT,
+      optimizerPrefs: DEFAULT_OPTIMIZER_PREFS,
+      dailyProtocolChecks: DEFAULT_DAILY_PROTOCOL_CHECKS,
       setHydrated: (isHydrated) => set({ isHydrated }),
       setPasswordResetMode: (passwordResetMode) => set({ passwordResetMode }),
       setSession: async ({ accessToken, accessTokenExpiresAt, refreshToken, user }) => {
@@ -204,6 +256,43 @@ export const useAuthStore = create<AuthState>()(
         set((state) => ({
           onboardingDraft: { ...state.onboardingDraft, ...partial },
         })),
+      saveOnboardingCheck: (check) =>
+        set((state) => ({
+          onboardingDraft: {
+            ...state.onboardingDraft,
+            savedChecks: {
+              ...(state.onboardingDraft.savedChecks ?? {}),
+              [check.metricId]: check,
+            },
+            starterChallengeMetricId: check.metricId,
+            starterChallengeValue: check.value,
+            benchmarkExerciseId: check.exerciseId,
+            benchmarkWeightKg: check.mode === 'weight_reps' ? (check.loadKg ?? 0) : 0,
+            benchmarkReps:
+              check.mode === 'weight_reps'
+                ? (check.reps ?? 1)
+                : check.mode === 'reps'
+                  ? Math.round(check.value)
+                  : 0,
+            benchmarkConfirmedByUser: true,
+            benchmarkIsDemoExample: false,
+          },
+        })),
+      patchOptimizerPrefs: (partial) =>
+        set((state) => ({
+          optimizerPrefs: { ...state.optimizerPrefs, ...partial },
+        })),
+      toggleDailyProtocolItem: (dateIso, itemId) =>
+        set((state) => {
+          const sameDay = state.dailyProtocolChecks.dateIso === dateIso;
+          const prev = sameDay ? state.dailyProtocolChecks.completedIds : [];
+          const next = prev.includes(itemId)
+            ? prev.filter((id) => id !== itemId)
+            : [...prev, itemId];
+          return {
+            dailyProtocolChecks: { dateIso, completedIds: next },
+          };
+        }),
       resetOnboardingDraft: () => set({ onboardingDraft: DEFAULT_ONBOARDING_DRAFT }),
     }),
     {
@@ -213,7 +302,30 @@ export const useAuthStore = create<AuthState>()(
         user: state.user,
         isAuthenticated: state.isAuthenticated,
         onboardingDraft: state.onboardingDraft,
+        optimizerPrefs: state.optimizerPrefs,
+        dailyProtocolChecks: state.dailyProtocolChecks,
       }),
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState as Partial<AuthState>) ?? {};
+        return {
+          ...currentState,
+          ...persisted,
+          onboardingDraft: {
+            ...DEFAULT_ONBOARDING_DRAFT,
+            ...(persisted.onboardingDraft ?? {}),
+            savedChecks: persisted.onboardingDraft?.savedChecks ?? {},
+            onboardingBeat: persisted.onboardingDraft?.onboardingBeat ?? 1,
+          },
+          optimizerPrefs: {
+            ...DEFAULT_OPTIMIZER_PREFS,
+            ...(persisted.optimizerPrefs ?? {}),
+          },
+          dailyProtocolChecks: {
+            ...DEFAULT_DAILY_PROTOCOL_CHECKS,
+            ...(persisted.dailyProtocolChecks ?? {}),
+          },
+        };
+      },
       onRehydrateStorage: () => () => {
         useAuthStore.getState().setHydrated(true);
       },

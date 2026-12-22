@@ -85,9 +85,46 @@ export function inferSilentMethod(
 }
 
 /**
- * Pure Apple-grade percentage ring spec mapping topPercent (0.01..100, lower is better)
- * to a logarithmic sweep progress (0..1) and calibrated luminous spectrum.
+ * Unified 6-band heat-to-apex color spectrum shared across Percentage Rings AND Bodygraph SVG.
+ * Lower topPercent is stronger (e.g. Top 1% = electric cyan apex, Top 50%+ = neutral slate).
  */
+export type PercentBodygraphBand = '50plus' | '50' | '25' | '10' | '3' | '1';
+
+export const PERCENT_BAND_GRADIENTS: Record<PercentBodygraphBand, [string, string]> = {
+  '50plus': ['#5B6472', '#8E99A8'],
+  '50': ['#0A84FF', '#5AC8FA'],
+  '25': ['#28CD41', '#63E6BE'],
+  '10': ['#FF9F0A', '#FFD60A'],
+  '3': ['#FF453A', '#FF6961'],
+  '1': ['#00D4FF', '#A8F6FF'],
+};
+
+export const PERCENT_COLOR_LEGEND: ReadonlyArray<{
+  band: PercentBodygraphBand;
+  label: string;
+  color: string;
+}> = [
+  { band: '50', label: '50%', color: '#0A84FF' },
+  { band: '25', label: '25%', color: '#28CD41' },
+  { band: '10', label: '10%', color: '#FF9F0A' },
+  { band: '3', label: '3%', color: '#FF453A' },
+  { band: '1', label: '1%', color: '#00D4FF' },
+];
+
+export function percentToBodygraphBand(
+  topPercent: number | null | undefined
+): PercentBodygraphBand | null {
+  if (typeof topPercent !== 'number' || !Number.isFinite(topPercent) || topPercent <= 0) {
+    return null;
+  }
+  if (topPercent <= 1) return '1';
+  if (topPercent <= 3) return '3';
+  if (topPercent <= 10) return '10';
+  if (topPercent <= 25) return '25';
+  if (topPercent <= 50) return '50';
+  return '50plus';
+}
+
 export function percentToVisualSpec(
   topPercent: number | null | undefined
 ): PercentageVisualSpec {
@@ -115,28 +152,16 @@ export function percentToVisualSpec(
         : `${Math.round(clamped)}%`;
   const fullLabel = `Top ${compactLabel}`;
 
-  if (clamped <= 0.1) {
-    return { progress: 1, color: '#00F0FF', secondaryColor: '#64D2FF', compactLabel, fullLabel, tierBand: '0.1' };
-  }
-  if (clamped <= 1) {
-    return { progress, color: '#BF5AF2', secondaryColor: '#00F0FF', compactLabel, fullLabel, tierBand: '1' };
-  }
-  if (clamped <= 2.5) {
-    return { progress, color: '#0A84FF', secondaryColor: '#BF5AF2', compactLabel, fullLabel, tierBand: '2.5' };
-  }
-  if (clamped <= 5) {
-    return { progress, color: '#64D2FF', secondaryColor: '#0A84FF', compactLabel, fullLabel, tierBand: '5' };
-  }
-  if (clamped <= 10) {
-    return { progress, color: '#FFD60A', secondaryColor: '#FF9F0A', compactLabel, fullLabel, tierBand: '10' };
-  }
-  if (clamped <= 25) {
-    return { progress, color: '#E5E5EA', secondaryColor: '#8E8E93', compactLabel, fullLabel, tierBand: '25' };
-  }
-  if (clamped <= 50) {
-    return { progress, color: '#FF9F0A', secondaryColor: '#AC8E68', compactLabel, fullLabel, tierBand: '50' };
-  }
-  return { progress, color: '#AC8E68', secondaryColor: '#636366', compactLabel, fullLabel, tierBand: '65+' };
+  const band = percentToBodygraphBand(clamped) ?? '50plus';
+  const [c1, c2] = PERCENT_BAND_GRADIENTS[band];
+  return {
+    progress: clamped <= 0.1 ? 1 : progress,
+    color: c1,
+    secondaryColor: c2,
+    compactLabel,
+    fullLabel,
+    tierBand: band === '50plus' ? '50+' : band,
+  };
 }
 
 export function formatMmSs(totalSeconds: number): string {

@@ -25,9 +25,9 @@ export async function GET(request: Request) {
   })();
   const activeSiteUrl = (process.env.NEXT_PUBLIC_SITE_URL || requestOrigin || SITE_URL).replace(/\/$/, '');
 
-  const title = 'TOP1% · Scientific Gamified Fitness & Adaptive Coach';
+  const title = 'TOP1 · Upgrade Your Top %';
   const description =
-    'Find your next performance tier in 60 seconds, launch a tailored Day-1 workout, and track your real progression privately.';
+    'Measure your exact Top %, map your muscles, and get your highest-probability upgrade protocol.';
   const ogImage = `${activeSiteUrl}/api/og`;
 
   const html = `<!DOCTYPE html>
@@ -39,6 +39,12 @@ export async function GET(request: Request) {
     <title>${title}</title>
     <meta name="description" content="${description}" />
     <meta name="theme-color" content="#000000" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="TOP1" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <link rel="canonical" href="${activeSiteUrl}/" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23000000'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' font-family='system-ui,sans-serif' font-weight='900' font-size='26' fill='%230A84FF'%3ET1%3C/text%3E%3C/svg%3E" />
     <meta property="og:type" content="website" />

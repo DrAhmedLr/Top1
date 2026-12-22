@@ -45,6 +45,8 @@ import { normalizeAppPath } from './navigation/linking';
 import { useAuthStore } from './stores/authStore';
 import { useWorkoutStore } from './stores/workoutStore';
 import { APP_THEMES } from './theme/themes';
+import { buildCumulativeMuscleMap } from './utils/muscleMap';
+import { computePercentUpgradeProtocol } from './utils/percentOptimizer';
 import {
   formatCalendarDateLabel,
   formatHumanBenchmarkValue,
@@ -53,6 +55,7 @@ import {
   formatStandingHeadline,
   inferSilentMethod,
   isPublishedCohortMetric,
+  percentToBodygraphBand,
   percentToVisualSpec,
 } from './utils/tierPresentation';
 import {
@@ -104,12 +107,18 @@ describe('@apexlift/app core logic', () => {
   it('formats human lift values, times, silent methods, calendar labels, and percentage ring specs', () => {
     const pick = (en: string) => en;
 
-    // Percentage ring spec
+    // Percentage ring spec (unified heat-to-apex spectrum)
     expect(percentToVisualSpec(null).compactLabel).toBe('—');
     expect(percentToVisualSpec(12.4).fullLabel).toBe('Top 12%');
     expect(percentToVisualSpec(4.5).fullLabel).toBe('Top 4.5%');
     expect(percentToVisualSpec(0.1).progress).toBe(1);
     expect(percentToVisualSpec(1).progress).toBeGreaterThan(percentToVisualSpec(10).progress);
+    expect(percentToBodygraphBand(1)).toBe('1');
+    expect(percentToBodygraphBand(3)).toBe('3');
+    expect(percentToBodygraphBand(10)).toBe('10');
+    expect(percentToBodygraphBand(25)).toBe('25');
+    expect(percentToBodygraphBand(50)).toBe('50');
+    expect(percentToBodygraphBand(70)).toBe('50plus');
 
     // Human lift display (NEVER x BW)
     expect(
@@ -213,5 +222,104 @@ describe('@apexlift/app core logic', () => {
     expect(first?.consentGranted).toBe(true);
     expect(first?.step).toBe('landing_view');
     expect(await buildFunnelPayloadIfConsented({ step: 'landing_view' })).toBeNull();
+  });
+
+  it('auto-saves multiple onboarding checks independently without overwriting previous metrics', () => {
+    const store = useAuthStore.getState();
+    store.resetOnboardingDraft();
+
+    store.saveOnboardingCheck({
+      metricId: 'pushups',
+      exerciseId: 'ex_push_ups',
+      mode: 'reps',
+      value: 25,
+      topPercent: 14,
+      updatedAt: '2026-12-22T15:00:00Z',
+    });
+    store.saveOnboardingCheck({
+      metricId: 'pullups',
+      exerciseId: 'ex_pull_ups',
+      mode: 'reps',
+      value: 12,
+      topPercent: 28,
+      updatedAt: '2026-12-22T15:01:00Z',
+    });
+
+    const saved = useAuthStore.getState().onboardingDraft.savedChecks;
+    expect(saved.pushups?.value).toBe(25);
+    expect(saved.pullups?.value).toBe(12);
+
+    store.patchOptimizerPrefs({ daysPerWeek: 4, includeSupplements: false });
+    expect(useAuthStore.getState().optimizerPrefs.daysPerWeek).toBe(4);
+    expect(useAuthStore.getState().optimizerPrefs.includeSupplements).toBe(false);
+
+    store.toggleDailyProtocolItem('2026-12-22', 'daily_protein');
+    expect(useAuthStore.getState().dailyProtocolChecks.completedIds).toContain('daily_protein');
+  });
+
+  it('builds cumulative muscle map preserving earned colors and identifying best/focus muscles', () => {
+    const pick = (en: string) => en;
+    const map = buildCumulativeMuscleMap(
+      [
+        { metricId: 'pushups', topPercent: 8 },
+        { metricId: 'pullups', topPercent: 34 },
+      ],
+      null,
+      pick
+    );
+    expect(map.muscles['Upper Chest'].topPercent).toBe(8);
+    expect(map.muscles['Lats'].topPercent).toBe(34);
+    expect(map.bestMuscle?.topPercent).toBe(8);
+    expect(map.weakestMuscle?.topPercent).toBe(34);
+    expect(map.overallTopPercent).not.toBeNull();
+  });
+
+  it('computes multi-pillar % Upgrade Protocol ranking weakest bottleneck first and gating supplements for <18', () => {
+    const pick = (en: string) => en;
+    const adult = computePercentUpgradeProtocol({
+      bodyweightKg: 80,
+      sex: 'Male',
+      age: 26,
+      unitWeight: 'kg',
+      checks: [
+        { metricId: 'pushups', value: 30, topPercent: 10 },
+        { metricId: 'pullups', value: 7, topPercent: 38 },
+      ],
+      prefs: {
+        equipmentTier: 'gym',
+        daysPerWeek: 4,
+        includeNutrition: true,
+        includeSupplements: true,
+        bodyCompGoal: 'auto',
+        targetRpe: 8,
+        sessionMinutes: 35,
+      },
+      l: pick,
+    });
+    expect(adult.bottlenecks[0]?.metricId).toBe('pullups');
+    expect(adult.nutritionLevers[0]?.doseOrTarget).toBe('160 g / day');
+    expect(adult.supplementLevers.some((s) => s.id === 'supp_creatine')).toBe(true);
+    expect(adult.projectedOverallPercent!).toBeLessThan(adult.currentOverallPercent!);
+
+    const teen = computePercentUpgradeProtocol({
+      bodyweightKg: 70,
+      sex: 'Male',
+      age: 16,
+      unitWeight: 'kg',
+      checks: [{ metricId: 'pushups', value: 20, topPercent: 22 }],
+      prefs: {
+        equipmentTier: 'bodyweight',
+        daysPerWeek: 3,
+        includeNutrition: true,
+        includeSupplements: true,
+        bodyCompGoal: 'auto',
+        targetRpe: 8,
+        sessionMinutes: 35,
+      },
+      l: pick,
+    });
+    expect(teen.supplementsAgeGated).toBe(true);
+    expect(teen.supplementLevers).toHaveLength(0);
+    expect(adult.successProbability).toBeGreaterThan(teen.successProbability);
   });
 });

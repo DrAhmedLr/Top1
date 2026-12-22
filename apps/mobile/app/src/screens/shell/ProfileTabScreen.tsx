@@ -12,6 +12,7 @@ import {
   AppModal,
   AppText,
   AvatarView,
+  PwaInstallControl,
   ScreenContainer,
   SegmentedControl,
   StackHeader,
@@ -164,6 +165,8 @@ export function ProfileTabScreen() {
 
       {/* Sound & Haptics */}
       <AppCard style={{ gap: 14 }}>
+        <PwaInstallControl variant="row" />
+
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Ionicons name={muted ? 'volume-mute-outline' : 'volume-high-outline'} size={19} color={c.constant} />

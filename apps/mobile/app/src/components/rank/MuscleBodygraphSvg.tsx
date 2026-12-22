@@ -11,6 +11,11 @@ import type { RecoveryBand, VolumeZone } from '@top1/engine';
 import { RANK_BODYGRAPH_GRADIENTS } from '../../theme/rankGradients';
 import { useTheme } from '../../theme/ThemeProvider';
 import {
+  PERCENT_BAND_GRADIENTS,
+  percentToBodygraphBand,
+  type PercentBodygraphBand,
+} from '../../utils/tierPresentation';
+import {
   FEMALE_BACK_BODYGRAPH,
   FEMALE_FRONT_BODYGRAPH,
   MALE_BACK_BODYGRAPH,
@@ -28,6 +33,7 @@ export interface MuscleRankEntry {
   topExerciseName: string | null;
   topExerciseId: string | null;
   exerciseCount: number;
+  topPercent?: number | null;
   // Optional TOP1% physiology fields for Recovery & Weekly Volume modes
   recoveryPercent?: number;
   recoveryBand?: RecoveryBand;
@@ -41,12 +47,14 @@ interface MuscleBodygraphSvgProps {
   mode?: BodygraphMode;
   isFemale?: boolean;
   selectedMuscle?: string | null;
+  highlightedMuscles?: readonly string[];
   onSelectMuscle?: (muscle: string) => void;
   height?: number;
 }
 
 const RECOVERY_BANDS: readonly RecoveryBand[] = ['fresh', 'ready', 'recovering', 'fatigued'];
 const VOLUME_ZONES: readonly VolumeZone[] = ['under_mev', 'optimal_mav', 'near_mrv', 'over_mrv'];
+const PERCENT_BANDS: readonly PercentBodygraphBand[] = ['50plus', '50', '25', '10', '3', '1'];
 
 /**
  * Exact anatomical Front & Back SVG Bodygraph upgraded for Unified TOP1% Fusion:
@@ -60,6 +68,7 @@ export function MuscleBodygraphSvg({
   mode = 'capability',
   isFemale = false,
   selectedMuscle,
+  highlightedMuscles,
   onSelectMuscle,
   height = 310,
 }: MuscleBodygraphSvgProps) {
@@ -87,6 +96,22 @@ export function MuscleBodygraphSvg({
     <View style={{ alignItems: 'center', justifyContent: 'center' }}>
       <Svg width={width} height={height} viewBox={geometry.viewBox} fill="none">
         <Defs>
+          {PERCENT_BANDS.map((band) => {
+            const [startCol, endCol] = PERCENT_BAND_GRADIENTS[band];
+            return (
+              <SvgLinearGradient
+                key={`pct_${band}`}
+                id={`${idPrefix}_pct_${band}`}
+                x1="0%"
+                y1="100%"
+                x2="100%"
+                y2="0%"
+              >
+                <Stop offset="0%" stopColor={startCol} />
+                <Stop offset="100%" stopColor={endCol} />
+              </SvgLinearGradient>
+            );
+          })}
           {RANK_TIERS.map((tier) => {
             const [startCol, endCol] = RANK_BODYGRAPH_GRADIENTS[tier];
             return (
@@ -164,6 +189,7 @@ export function MuscleBodygraphSvg({
           {geometry.muscles.map((item, idx) => {
             const entry = muscles[item.muscle] ?? muscles[item.muscle.toLowerCase()];
             const isSelected = Boolean(selectedMuscle && selectedMuscle === item.muscle);
+            const isHighlighted = Boolean(highlightedMuscles?.includes(item.muscle));
             const isDimmed = Boolean(selectedMuscle && selectedMuscle !== item.muscle);
             const isProtected = Boolean(entry?.protectedForUpcomingGoal);
 
@@ -175,25 +201,30 @@ export function MuscleBodygraphSvg({
               const zone: VolumeZone = entry?.volumeZone ?? 'under_mev';
               fill = `url(#${idPrefix}_vol_${zone})`;
             } else {
+              const pctBand = percentToBodygraphBand(entry?.topPercent);
               const hasRank = Boolean(entry && entry.rating > 0);
               const tier = (hasRank ? entry!.tier : 'Unranked') as RankTier;
-              fill = hasRank
-                ? `url(#${idPrefix}_cap_${tier})`
-                : isSelected
-                  ? c.constant
-                  : unrankedMuscleFill;
+              fill = pctBand
+                ? `url(#${idPrefix}_pct_${pctBand})`
+                : hasRank
+                  ? `url(#${idPrefix}_cap_${tier})`
+                  : isSelected
+                    ? c.constant
+                    : unrankedMuscleFill;
             }
 
-            const stroke = isSelected
+            const stroke = isSelected || isHighlighted
               ? '#FFFFFF'
               : mode !== 'capability' && isProtected
                 ? '#38BDF8'
                 : 'rgba(10,7,18,0.28)';
             const strokeWidth = isSelected
-              ? geometry.strokeWidth * 0.9
-              : mode !== 'capability' && isProtected
-                ? geometry.strokeWidth * 0.6
-                : geometry.strokeWidth * 0.3;
+              ? geometry.strokeWidth * 0.95
+              : isHighlighted
+                ? geometry.strokeWidth * 0.72
+                : mode !== 'capability' && isProtected
+                  ? geometry.strokeWidth * 0.6
+                  : geometry.strokeWidth * 0.3;
 
             return (
               <Path

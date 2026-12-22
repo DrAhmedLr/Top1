@@ -3,29 +3,51 @@ import { Linking, Pressable, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { getTop1ApiOrigin } from '../../api/top1Cloud';
-import { AppButton, AppCard, AppText, PercentageBadge, ScreenContainer } from '../../components/ui';
+import {
+  AppButton,
+  AppCard,
+  AppText,
+  PercentageBadge,
+  PwaInstallControl,
+  ScreenContainer,
+} from '../../components/ui';
 import { useLocale } from '../../i18n/LocaleProvider';
 import type { AuthStackParamList } from '../../navigation/types';
+import { useAuthStore } from '../../stores/authStore';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
 import { playSound } from '../../utils/soundscape';
+import { formatTopPercent } from '../../utils/tierPresentation';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Landing'>;
 
-const DEMO_MILESTONES = [25, 10, 5, 1, 0.5];
+const DEMO_MILESTONES = [25, 10, 3, 1, 0.5];
 const LOCALES: ReadonlyArray<'en' | 'fr' | 'ar'> = ['en', 'fr', 'ar'];
 
 export function LandingScreen({ navigation }: Props) {
   const { theme } = useTheme();
   const c = theme.colors;
   const { locale, setLocale, l } = useLocale();
+  const draft = useAuthStore((s) => s.onboardingDraft);
   const session = useWorkoutStore((s) => s.session);
   const isSheetOpen = useWorkoutStore((s) => s.isSheetOpen);
   const openSheet = useWorkoutStore((s) => s.openSheet);
   const activeCompletedSets = session
     ? session.exercises.reduce((sum, ex) => sum + ex.sets.filter((st) => st.isCompleted).length, 0)
     : 0;
+
+  const savedChecksArr = Object.values(draft.savedChecks ?? {});
+  const hasSavedChecks = savedChecksArr.length > 0;
+  const savedOverallPct = hasSavedChecks
+    ? Number(
+        (
+          10 **
+          (savedChecksArr.reduce((s, ch) => s + Math.log10(Math.max(0.01, Math.min(100, ch.topPercent))), 0) /
+            savedChecksArr.length)
+        ).toFixed(1)
+      )
+    : null;
 
   const [milestoneIdx, setMilestoneIdx] = useState(0);
 
@@ -53,7 +75,7 @@ export function LandingScreen({ navigation }: Props) {
         width: '100%',
       }}
     >
-      {/* Minimal Header */}
+      {/* Minimal Header with PWA Install Pill */}
       <View style={{ gap: 12 }}>
         {session && !isSheetOpen ? (
           <Pressable onPress={openSheet}>
@@ -105,56 +127,82 @@ export function LandingScreen({ navigation }: Props) {
             </AppText>
           </View>
 
-          <Pressable
-            onPress={cycleLocale}
-            style={{
-              paddingHorizontal: 11,
-              paddingVertical: 6,
-              borderRadius: RADII.pill,
-              backgroundColor: c.secondBg,
-              borderWidth: 1,
-              borderColor: theme.dark ? hexToRgba('#FFFFFF', 0.08) : hexToRgba('#000000', 0.06),
-            }}
-          >
-            <AppText size="xxsm" weight="bold" tone="sub">
-              {locale.toUpperCase()}
-            </AppText>
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <PwaInstallControl variant="pill" />
+            <Pressable
+              onPress={cycleLocale}
+              style={{
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: RADII.pill,
+                backgroundColor: c.secondBg,
+                borderWidth: 1,
+                borderColor: theme.dark ? hexToRgba('#FFFFFF', 0.08) : hexToRgba('#000000', 0.06),
+              }}
+            >
+              <AppText size="xxsm" weight="bold" tone="sub">
+                {locale.toUpperCase()}
+              </AppText>
+            </Pressable>
+          </View>
         </View>
       </View>
 
-      {/* Centerpiece Apple Hero */}
-      <View style={{ alignItems: 'center', gap: 28, paddingVertical: 24 }}>
+      {/* Centerpiece Apple Hero — Crystal-Clear Value Prop */}
+      <View style={{ alignItems: 'center', gap: 22, paddingVertical: 24 }}>
         <PercentageBadge
-          topPercent={DEMO_MILESTONES[milestoneIdx]}
+          topPercent={savedOverallPct ?? DEMO_MILESTONES[milestoneIdx]}
           size={156}
           showShine
           floating
         />
 
-        <AppText
-          weight="black"
-          align="center"
-          style={{
-            fontSize: 36,
-            lineHeight: 40,
-            letterSpacing: -1,
-            maxWidth: 320,
-          }}
-        >
-          {l(
-            'Know your exact level.',
-            'Connais ton vrai niveau.',
-            'اعرف مستواك الحقيقي.'
-          )}
-        </AppText>
+        <View style={{ alignItems: 'center', gap: 10 }}>
+          <AppText
+            weight="black"
+            align="center"
+            style={{
+              fontSize: 36,
+              lineHeight: 40,
+              letterSpacing: -1,
+              maxWidth: 330,
+            }}
+          >
+            {l(
+              'Upgrade your Top %.',
+              'Optimise ton Top %.',
+              'طوّر نسبتك إلى القمة.'
+            )}
+          </AppText>
+
+          <AppText
+            size="sm"
+            tone="sub"
+            align="center"
+            style={{ maxWidth: 300, lineHeight: 20 }}
+          >
+            {l(
+              'Measure your level. Map your muscles. Get your highest-probability upgrade protocol.',
+              'Mesure ton niveau. Cartographie tes muscles. Reçois ton plan le plus probable.',
+              'قس مستواك، ارسم خريطة عضلاتك، واحصل على أفضل خطة لرفع نسبتك.'
+            )}
+          </AppText>
+        </View>
       </View>
 
       {/* Bottom Actions */}
       <View style={{ gap: 14, paddingBottom: 8 }}>
         <View style={{ gap: 10 }}>
           <AppButton
-            title={l('Get Started', 'Commencer', 'ابدأ الآن')}
+            title={
+              savedOverallPct !== null
+                ? l(
+                    `Continue · ${formatTopPercent(savedOverallPct)}`,
+                    `Continuer · ${formatTopPercent(savedOverallPct)}`,
+                    `متابعة · ${formatTopPercent(savedOverallPct)}`
+                  )
+                : l('Find My Top %', 'Trouver mon Top %', 'اكتشف مستواي %')
+            }
             size="lg"
             fullWidth
             pill
