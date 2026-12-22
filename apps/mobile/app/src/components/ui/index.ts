@@ -13,4 +13,3 @@ export * from './ScreenContainer';
 export * from './SegmentedControl';
 export * from './SkeletonCard';
 export * from './StackHeader';
-export * from './WheelPicker';

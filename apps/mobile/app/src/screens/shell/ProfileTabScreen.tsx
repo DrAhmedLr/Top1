@@ -20,7 +20,6 @@ import {
 import { useLocale } from '../../i18n/LocaleProvider';
 import type { MainStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../stores/authStore';
-import { useWorkoutPhotosStore } from '../../stores/workoutPhotosStore';
 import { useWorkoutStore } from '../../stores/workoutStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { getFunnelConsent, setFunnelConsent } from '../../utils/funnelTelemetry';
@@ -40,7 +39,6 @@ export function ProfileTabScreen() {
   const clearSession = useAuthStore((s) => s.clearSession);
   const resetOnboardingDraft = useAuthStore((s) => s.resetOnboardingDraft);
   const resetSession = useWorkoutStore((s) => s.resetSession);
-  const clearPhotos = useWorkoutPhotosStore((s) => s.clearPhotos);
 
   const { muted, toggleMute } = useSoundscape();
   const hapticsEnabled = useHapticsStore((s) => s.enabled);
@@ -64,7 +62,6 @@ export function ProfileTabScreen() {
       setDeleteOpen(false);
       setDeletePassword('');
       resetSession();
-      clearPhotos();
       resetOnboardingDraft();
       await clearSession();
     },
@@ -78,7 +75,6 @@ export function ProfileTabScreen() {
 
   const handleSignOut = async () => {
     resetSession();
-    clearPhotos();
     await signOutAndRevokeSession();
   };
 

@@ -5,7 +5,7 @@ export type AuthStackParamList = {
   SignIn: undefined;
   ResetPassword: undefined;
   NewPassword: { token?: string } | undefined;
-  OnboardingRankDemo: { duel?: string } | undefined;
+  OnboardingRankDemo: undefined;
   OnboardingCredentials: { fromGuestWorkout?: boolean } | undefined;
 };
 

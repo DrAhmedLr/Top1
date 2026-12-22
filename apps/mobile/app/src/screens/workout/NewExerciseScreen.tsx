@@ -66,7 +66,7 @@ export function NewExerciseScreen() {
 
         <View style={{ gap: 6 }}>
           <AppText size="xsm" weight="bold" tone="sub">
-            {l('EQUIPMENT', 'MATÉRIEL', 'المعدات')}
+            {l('Equipment', 'Matériel', 'المعدات')}
           </AppText>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
             {EQUIPMENT_TYPES.map((eq) => {
@@ -95,7 +95,7 @@ export function NewExerciseScreen() {
 
         <View style={{ gap: 6 }}>
           <AppText size="xsm" weight="bold" tone="sub">
-            {l('PRIMARY MUSCLES', 'MUSCLES PRINCIPAUX', 'العضلات الأساسية')} ({selectedMuscles.length})
+            {l('Primary Muscles', 'Muscles principaux', 'العضلات الأساسية')} ({selectedMuscles.length})
           </AppText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {RANKED_MUSCLE_GROUPS.map((m) => {

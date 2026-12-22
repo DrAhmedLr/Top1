@@ -9,10 +9,8 @@ TOP1.Fit is a clean-room fitness benchmark, adaptive training coach, and private
 | **Main App (Unified 3-Tab)** | Expo SPA (`apps/mobile/app`) served at `/` (`Today` · `Train` · `Progress` + `ProfileSettings`) & native iOS/Android | tRPC (`/api/trpc`) | libSQL / Turso (`TOP1_MOBILE_DATABASE_URL`) | Custom scrypt + JWT sessions | Resend (`RESEND_API_KEY`) |
 | **Retired / Historical** | `/classic` (200 OK sunset page), legacy `/admin` Supabase tabs, historical `/share/<username>` | Next.js REST routes | Supabase Postgres | Supabase Auth | Supabase |
 
-- Live auto-synced private friend duels live at `/duel/[code]` and hand off directly to `/start/check?duel=CODE` (auto-joining on signup when the confirmed baseline matches).
-- Authoritative revocable athlete cards live at `/share/card/[token]`.
-- Privacy defaults: workouts, training notes, leaderboard visibility, shareable cards, and anonymous funnel analytics are **off / private by default**.
-- Clean-room assets: zero third-party extracted assets or mascots; see [assets/CREDITS.md](assets/CREDITS.md) and [docs/MEDIA_PROVENANCE_AUDIT.md](docs/MEDIA_PROVENANCE_AUDIT.md).
+- Privacy defaults: workouts, training notes, and anonymous funnel analytics are **off / private by default**. Social feeds, private duels, and shareable cards are inactive in the current UI.
+- Clean-room assets: zero third-party extracted assets or mascots; see [docs/ASSET_CREDITS.md](docs/ASSET_CREDITS.md) and [docs/MEDIA_PROVENANCE_AUDIT.md](docs/MEDIA_PROVENANCE_AUDIT.md).
 - Scientific honesty: the benchmark lab focuses on **13 competitive challenge metrics + 3 published adult cohort references** (`vo2_max`, `grip_strength`, `cmj`). Adult cohort norms are never applied to ages `<18`.
 
 ## Quick Start
@@ -36,7 +34,24 @@ npm run sync:app
 npm run check:release
 ```
 
+## Repository Structure
+
+```text
+app/                  Next.js App Router pages, API routes & /api/app-shell
+apps/mobile/
+  app/                Unified Expo client (served at / and native iOS/Android)
+  packages/           Shared schemas/constants (@apexlift/shared) & @top1/engine
+  server/             tRPC API routers, libSQL schema & services
+components/           Legacy /classic & Next.js server/UI components
+docs/                 Operations runbook, asset credits & provenance audit
+lib/                  Shared backend/web helpers & root unit tests
+public/               Synced Expo web static bundle & .well-known metadata
+scripts/              sync:app, release gate, encrypted backup & DB verification
+supabase/             Legacy Postgres migrations, functions & SQL tests
+```
+
 ## Key Documentation
 
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) — Environment variables, backup/restore, cron setup, and release checklist.
-- [docs/MEDIA_PROVENANCE_AUDIT.md](docs/MEDIA_PROVENANCE_AUDIT.md) — Asset licensing audit and store-submission blockers.
+- [docs/ASSET_CREDITS.md](docs/ASSET_CREDITS.md) — Shipped open-licensed and original client asset credits.
+- [docs/MEDIA_PROVENANCE_AUDIT.md](docs/MEDIA_PROVENANCE_AUDIT.md) — Asset licensing audit and store-submission notes.

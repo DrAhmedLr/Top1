@@ -11,7 +11,7 @@
    - Deleted `apps/mobile/app/src/assets/assetRegistry.ts`, `v3AssetRegistry.ts`, and `v4MediaManifest.ts`.
    - Deleted `apps/mobile/app/src/components/mascot/` (Jymbo mascot & Rive runtime bindings).
    - Replaced all client raster assets and audio MP3s with original TOP1.Fit geometric SVG components (`RankBadge`, `AvatarView`, `MuscleBodygraphSvg`), Ionicons (MIT), Figtree font (OFL 1.1), and lightweight Web Audio API synthesized micro-tones.
-2. **Added clean-room manifest:** See [assets/CREDITS.md](../assets/CREDITS.md).
+2. **Added clean-room manifest:** See [docs/ASSET_CREDITS.md](ASSET_CREDITS.md).
 
 ## Backend Exercise Names Note
 

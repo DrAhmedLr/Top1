@@ -12,7 +12,7 @@ import { WorkoutGeneratorScreen } from '../screens/workout/WorkoutGeneratorScree
 import { CoachHubScreen } from '../screens/workout/CoachHubScreen';
 import { BenchmarkLabScreen } from '../screens/rank/BenchmarkLabScreen';
 import { BodygraphScreen } from '../screens/rank/BodygraphScreen';
-import { PostDetailScreen } from '../screens/social/PostDetailScreen';
+import { PostDetailScreen } from '../screens/workout/PostDetailScreen';
 import { EditPostScreen } from '../screens/workout/EditPostScreen';
 import { ProfileTabScreen } from '../screens/shell/ProfileTabScreen';
 import { EditProfileScreen } from '../screens/profile/EditProfileScreen';

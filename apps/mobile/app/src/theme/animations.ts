@@ -4,7 +4,7 @@ import { Animated, Easing, Platform } from 'react-native';
 export const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 /**
- * Exact easing curves modeled on mod_03043_animationUtilTs.js
+ * Shared easing curves for motion transitions.
  */
 export const MOTION_EASING = {
   smooth: Easing.bezier(0.25, 0.1, 0.25, 1),
@@ -16,7 +16,7 @@ export const MOTION_EASING = {
 };
 
 /**
- * Continuous 360-degree rotation loop (used for AnimatedRankShine & rotating cosmetic borders)
+ * Continuous 360-degree rotation loop.
  */
 export function useRotationLoop(durationMs = 10000, reverse = false) {
   const anim = useRef(new Animated.Value(0)).current;
