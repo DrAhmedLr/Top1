@@ -109,7 +109,6 @@ export interface OnboardingDraft {
   benchmarkReps: number;
   benchmarkConfirmedByUser: boolean;
   benchmarkIsDemoExample: boolean;
-  pendingDuelCode: string | null;
   completedGuestWorkout: CompletedGuestWorkout | null;
   demoRating: number;
   demoRankLabel: string;
@@ -139,7 +138,6 @@ const DEFAULT_ONBOARDING_DRAFT: OnboardingDraft = {
   benchmarkReps: 0,
   benchmarkConfirmedByUser: false,
   benchmarkIsDemoExample: false,
-  pendingDuelCode: null,
   completedGuestWorkout: null,
   demoRating: 0,
   demoRankLabel: 'Unranked',

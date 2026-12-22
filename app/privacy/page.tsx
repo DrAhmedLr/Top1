@@ -5,7 +5,7 @@ import Link from 'next/link';
 
 export const metadata = {
   title: 'Data & privacy · TOP1%',
-  description: 'How TOP1% stores workouts, accounts, notes, share cards, and optional telemetry.',
+  description: 'How TOP1% stores workouts, accounts, notes, and optional telemetry.',
   alternates: { canonical: 'https://top1.fit/privacy' },
 };
 
@@ -15,7 +15,6 @@ export default async function Privacy() {
     <main className="privacy-page">
       <div className="page-language"><LanguageToggle /></div>
       <Link href="/" className="brand">{tr('TOP1%')}</Link>
-      <span className="eyebrow">{tr('YOUR DATA, YOUR CHOICE')}</span>
       <h1>{tr('Data & privacy.')}</h1>
 
       <section className="card">
@@ -40,9 +39,9 @@ export default async function Privacy() {
       </section>
 
       <section className="card">
-        <h2>{tr('Private notes, workouts, leaderboards & duels')}</h2>
+        <h2>{tr('Private notes & workouts')}</h2>
         <p>
-          {tr('TOP1.Fit is built around a clean 3-tab experience (Today, Train, Progress). New workout sessions default to Private. Private training notes and per-exercise notes are stripped on the server from every response returned to other members — even when a session is shared as Friends or Public. Public leaderboards and member search are opt-in only. Revocable athlete cards (/share/card/...) and live auto-synced private friend duels (/duel/...) display only the fields you explicitly select and can be revoked immediately from Settings.')}
+          {tr('TOP1.Fit is built around a clean 3-tab experience (Today, Train, Progress). Workout sessions, training notes, and per-exercise notes are private by default and accessible only to your account. Public social feeds and sharing features are not active in the current app interface.')}
         </p>
       </section>
 

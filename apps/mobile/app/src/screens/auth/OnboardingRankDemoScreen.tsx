@@ -243,7 +243,6 @@ export function OnboardingRankDemoScreen({ navigation }: Props) {
         : 0,
       benchmarkConfirmedByUser: isReal,
       benchmarkIsDemoExample: false,
-      pendingDuelCode: null,
       demoRankLabel: isReal && top1Prog ? formatTopPercent(top1Prog.modelTopPercent) : 'Unranked',
     });
   };

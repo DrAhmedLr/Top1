@@ -87,7 +87,7 @@ export function PostDetailScreen() {
           {(post as { notes?: string }).notes ? (
             <AppCard style={{ gap: 4 }}>
               <AppText size="xxsm" weight="bold" tone="sub">
-                {l('PRIVATE NOTES', 'NOTES PRIVÉES', 'ملاحظات خاصة')}
+                {l('Private Notes', 'Notes privées', 'ملاحظات خاصة')}
               </AppText>
               <AppText size="sm">{(post as { notes?: string }).notes}</AppText>
             </AppCard>

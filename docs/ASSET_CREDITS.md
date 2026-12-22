@@ -6,7 +6,7 @@ All assets bundled in the TOP1.Fit client are clean-room original or open-licens
 | --- | --- | --- |
 | **Figtree** font family | `@expo-google-fonts/figtree` (Google Fonts) | SIL Open Font License 1.1 |
 | **Ionicons** icon set | `@expo/vector-icons` | MIT License |
-| **Tier Shields, Anatomy Bodygraph, Monogram Avatars, Charts & UI Surfaces** | Original TOP1.Fit vector SVG components (`react-native-svg`) | Project License (MIT) |
+| **Percentage Rings (`PercentageBadge`), Anatomy Bodygraph, Monogram Avatars, Charts & UI Surfaces** | Original TOP1.Fit vector SVG components (`react-native-svg`) | Project License (MIT) |
 | **UI Feedback Tones** | Synthesized client-side via Web Audio API oscillators (`soundscape.ts`) | Project License (MIT) |
 
 All third-party extracted `.xapk` images, mascot artwork, Rive files, audio clips, and extra font files have been removed from the client bundle.
