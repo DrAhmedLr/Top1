@@ -43,7 +43,7 @@ export type MainStackParamList = {
         initialMode?: 'retest' | 'correct';
       }
     | undefined;
-  CoachHub: { initialTab?: 'today' | 'goals' } | undefined;
+  CoachHub: { initialTab?: 'protocol' | 'goals' | 'today' } | undefined;
 
   // Private Logs
   PostDetail: { postId: string };

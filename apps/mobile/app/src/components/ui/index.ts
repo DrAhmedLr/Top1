@@ -8,6 +8,7 @@ export * from './AppText';
 export * from './AvatarView';
 export * from './BottomTabBar';
 export * from './ProgressRing';
+export * from './PwaInstallControl';
 export * from './RankBadge';
 export * from './ScreenContainer';
 export * from './SegmentedControl';

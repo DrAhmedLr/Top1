@@ -32,6 +32,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
 import { localTodayIso } from '../../utils/funnelTelemetry';
 import { impactLight, selectionHaptic } from '../../utils/haptics';
+import { computePercentUpgradeProtocol } from '../../utils/percentOptimizer';
 import { playSound } from '../../utils/soundscape';
 import {
   formatHumanBenchmarkValue,
@@ -78,6 +79,10 @@ export function HomeTabScreen() {
 
   const user = useAuthStore((s) => s.user);
   const updateUser = useAuthStore((s) => s.updateUser);
+  const optimizerPrefs = useAuthStore((s) => s.optimizerPrefs);
+  const patchOptimizerPrefs = useAuthStore((s) => s.patchOptimizerPrefs);
+  const dailyProtocolChecks = useAuthStore((s) => s.dailyProtocolChecks);
+  const toggleDailyProtocolItem = useAuthStore((s) => s.toggleDailyProtocolItem);
   const unitWeight = user?.unitWeight ?? 'kg';
   const bwKg = user?.bodyweightKg ?? 75;
   const session = useWorkoutStore((s) => s.session);
@@ -85,13 +90,12 @@ export function HomeTabScreen() {
   const startEmpty = useWorkoutStore((s) => s.startEmpty);
   const openSheet = useWorkoutStore((s) => s.openSheet);
 
-  // Clean inline Today adaptation controls
-  const [minutesCap, setMinutesCap] = useState<20 | 35 | 50>(35);
+  // Auto-saved Today adaptation controls (persisted in optimizerPrefs)
+  const minutesCap = optimizerPrefs.sessionMinutes;
+  const targetRpe = optimizerPrefs.targetRpe;
   const [bodyCheck, setBodyCheck] = useState<'good' | 'sore'>('good');
   const [soreArea, setSoreArea] = useState<string>('shoulder');
 
-  // Standalone HomePage Effort / RPE Block (user decision #3)
-  const [targetRpe, setTargetRpe] = useState<number>(8);
   const activeRpeSpec = RPE_LEVELS.find((x) => x.rpe === targetRpe) ?? RPE_LEVELS[2];
 
   // Upgraded dopaminergic Retest Modal state
@@ -109,6 +113,7 @@ export function HomeTabScreen() {
 
   const todayIso = localTodayIso();
   const top1Query = trpc.top1.getOverview.useQuery();
+  const metricsQuery = trpc.top1.listMetrics.useQuery();
   const weeklyQuery = trpc.gamification.getWeeklyReport.useQuery();
   const presetsQuery = trpc.preset.list.useQuery();
   const coachDecisionQuery = trpc.coach.getTodayDecision.useQuery({
@@ -187,6 +192,32 @@ export function HomeTabScreen() {
   const overallPercent = top1?.overall.overall?.percent ?? null;
   const coverageCount = top1?.coverageSummary?.coverageCount ?? 0;
   const generated = genMutation.data;
+
+  const protocol = useMemo(() => {
+    const checkInputs = (metricsQuery.data?.items ?? [])
+      .filter(
+        (m) =>
+          m.currentValue !== null &&
+          typeof m.progress?.modelTopPercent === 'number'
+      )
+      .map((m) => ({
+        metricId: m.id,
+        value: m.currentValue!,
+        topPercent: m.progress!.modelTopPercent as number,
+      }));
+    return computePercentUpgradeProtocol({
+      bodyweightKg: bwKg,
+      sex: user?.rankingSex ?? 'Male',
+      age: user?.age ?? 24,
+      unitWeight,
+      checks: checkInputs,
+      prefs: optimizerPrefs,
+      l,
+    });
+  }, [metricsQuery.data, bwKg, user?.rankingSex, user?.age, unitWeight, optimizerPrefs, l]);
+
+  const completedDailyIds =
+    dailyProtocolChecks.dateIso === todayIso ? dailyProtocolChecks.completedIds : [];
 
   const engineProfile = useMemo(
     () => ({
@@ -523,7 +554,7 @@ export function HomeTabScreen() {
                     onPress={() => {
                       selectionHaptic();
                       playSound('tick', 0.25);
-                      setMinutesCap(m);
+                      patchOptimizerPrefs({ sessionMinutes: m });
                     }}
                     style={{
                       flex: 1,
@@ -582,15 +613,80 @@ export function HomeTabScreen() {
               onPress={handleStartToday}
             />
 
-            <Pressable
-              onPress={() => navigation.navigate('WorkoutGenerator')}
-              style={{ alignSelf: 'center', paddingVertical: 2 }}
-            >
-              <AppText size="xsm" weight="semibold" tone="sub">
-                {l('Customize', 'Personnaliser', 'تخصيص')}
-              </AppText>
-            </Pressable>
+            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 18 }}>
+              <Pressable
+                onPress={() => navigation.navigate('CoachHub', { initialTab: 'protocol' })}
+                style={{ paddingVertical: 2 }}
+              >
+                <AppText size="xsm" weight="bold" tone="constant">
+                  {l('% Optimizer', 'Optimiseur %', 'محسّن %')}
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => navigation.navigate('WorkoutGenerator')}
+                style={{ paddingVertical: 2 }}
+              >
+                <AppText size="xsm" weight="semibold" tone="sub">
+                  {l('Customize', 'Personnaliser', 'تخصيص')}
+                </AppText>
+              </Pressable>
+            </View>
           </AppCard>
+
+          {/* Auto-Saved Daily % Protocol Check-Offs */}
+          {protocol.dailyActions.length > 0 ? (
+            <AppCard style={{ gap: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <AppText size="sm" weight="bold">
+                  {l('Today’s % Protocol', 'Protocole % du jour', 'خطة اليوم %')}
+                </AppText>
+                <Pressable onPress={() => navigation.navigate('CoachHub', { initialTab: 'protocol' })}>
+                  <AppText size="xxsm" weight="bold" tone="constant" tabular>
+                    {protocol.successProbability}% {l('prob.', 'prob.', 'احتمال')}
+                  </AppText>
+                </Pressable>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {protocol.dailyActions.map((act) => {
+                  const done = completedDailyIds.includes(act.id);
+                  return (
+                    <Pressable
+                      key={act.id}
+                      onPress={() => {
+                        impactLight();
+                        playSound(done ? 'tick' : 'set_complete_1', 0.35);
+                        toggleDailyProtocolItem(todayIso, act.id);
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        paddingHorizontal: 11,
+                        paddingVertical: 7,
+                        borderRadius: RADII.pill,
+                        backgroundColor: done ? hexToRgba(c.check, 0.18) : c.thirdBg,
+                        borderWidth: 1,
+                        borderColor: done ? hexToRgba(c.check, 0.45) : 'transparent',
+                      }}
+                    >
+                      <Ionicons
+                        name={done ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={14}
+                        color={done ? c.check : c.subText}
+                      />
+                      <AppText
+                        size="xxsm"
+                        weight="bold"
+                        style={{ color: done ? c.check : c.text }}
+                      >
+                        {act.label}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </AppCard>
+          ) : null}
         </View>
 
         {/* Right Column: Standalone Effort (RPE) Block + Single-Row Retest Nudge */}
@@ -626,7 +722,7 @@ export function HomeTabScreen() {
                     onPress={() => {
                       selectionHaptic();
                       playSound('ruler_tick', 0.38);
-                      setTargetRpe(lvl.rpe);
+                      patchOptimizerPrefs({ targetRpe: lvl.rpe });
                     }}
                     style={{
                       flex: 1,

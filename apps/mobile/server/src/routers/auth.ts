@@ -357,33 +357,77 @@ export const authRouter = router({
       });
     }
 
-    // If athlete confirmed a starter competitive challenge baseline, save it honestly
-    if (
-      benchmarkConfirmed &&
-      input.starterChallengeMetricId &&
-      input.starterChallengeValue !== undefined &&
-      COMPETITIVE_CHALLENGE_METRICS.has(input.starterChallengeMetricId)
-    ) {
-      const mDef = metrics.find((m) => m.id === input.starterChallengeMetricId);
-      if (mDef) {
-        const obsSeq = await nextObservationSequence(ctx.db, userId);
+    // If athlete confirmed one or more starter competitive challenge baselines, save them all honestly
+    const starterList: Array<{
+      metricId: string;
+      value: number;
+      loadKg?: number;
+      reps?: number;
+    }> = [];
+    if (benchmarkConfirmed) {
+      if (input.starterChallenges && input.starterChallenges.length > 0) {
+        const seen = new Set<string>();
+        for (const item of input.starterChallenges) {
+          if (seen.has(item.metricId)) continue;
+          if (!COMPETITIVE_CHALLENGE_METRICS.has(item.metricId)) continue;
+          seen.add(item.metricId);
+          starterList.push(item);
+        }
+      } else if (
+        input.starterChallengeMetricId &&
+        input.starterChallengeValue !== undefined &&
+        COMPETITIVE_CHALLENGE_METRICS.has(input.starterChallengeMetricId)
+      ) {
+        starterList.push({
+          metricId: input.starterChallengeMetricId,
+          value: input.starterChallengeValue,
+        });
+      }
+    }
+
+    if (starterList.length > 0) {
+      let obsSeq = await nextObservationSequence(ctx.db, userId);
+      const liftIds = new Set(['bench_1rm', 'squat_1rm', 'deadlift_1rm', 'pullup_1rm']);
+      let lastSavedMetricId: string | null = null;
+      let lastSavedValue = 0;
+
+      for (const item of starterList) {
+        const mDef = metrics.find((m) => m.id === item.metricId);
+        if (!mDef) continue;
+        const isLift = liftIds.has(mDef.id) && item.loadKg !== undefined && item.reps !== undefined;
+        const method = isLift ? (item.reps === 1 ? 'direct_1rm' : 'epley_estimate') : 'manual';
+        const derivationJson = isLift
+          ? JSON.stringify({
+              formula: mDef.id === 'pullup_1rm' ? 'pullup_ratio_v1' : 'epley_ratio_v1',
+              inputs: [item.loadKg!, item.reps!],
+              bodyWeightKg: input.bodyweightKg,
+            })
+          : null;
+
         await ctx.db.insert(metricObservations).values({
           id: generateId('obs'),
           userId,
           metricId: mDef.id,
-          value: Number(input.starterChallengeValue.toFixed(3)),
+          value: Number(item.value.toFixed(3)),
           unit: mDef.unit,
           measuredAt: now,
           localDate,
           recordedAt: now,
           sequence: obsSeq,
-          method: 'manual',
+          method,
+          derivationJson,
           ageAtMeasurement: input.age >= 18 ? input.age : null,
           bodyWeightKg: input.bodyweightKg,
           cleared: false,
           entryKind: 'test',
           source: 'onboarding',
         });
+        obsSeq += 1;
+        lastSavedMetricId = mDef.id;
+        lastSavedValue = Number(item.value.toFixed(3));
+      }
+
+      if (lastSavedMetricId) {
         const [createdUser] = await ctx.db.select().from(users).where(eq(users.id, userId)).limit(1);
         if (createdUser) {
           await syncUserTop1Standings(ctx.db, createdUser, { fallbackRankLabel: peakAverageRank });
@@ -401,13 +445,9 @@ export const authRouter = router({
               )
             )
             .limit(1);
-          if (
-            duel &&
-            duel.creatorUserId !== userId &&
-            duel.challengerUserId === null &&
-            duel.metricId === mDef.id
-          ) {
-            const baselineNum = Number(input.starterChallengeValue.toFixed(3));
+          const matchedStarter = duel ? starterList.find((s) => s.metricId === duel.metricId) : undefined;
+          if (duel && duel.creatorUserId !== userId && duel.challengerUserId === null && matchedStarter) {
+            const baselineNum = Number(matchedStarter.value.toFixed(3));
             await ctx.db
               .update(publicDuels)
               .set({
@@ -418,6 +458,8 @@ export const authRouter = router({
                 updatedAt: now,
               })
               .where(eq(publicDuels.id, duel.id));
+          } else if (!matchedStarter && lastSavedValue > 0) {
+            // No matching metric for duel; skip silently
           }
         }
       }

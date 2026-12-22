@@ -25,6 +25,7 @@ import { useAppStore } from './stores/appStore';
 import { useAuthStore } from './stores/authStore';
 import { useWorkoutStore } from './stores/workoutStore';
 import { ThemeProvider, useTheme } from './theme/ThemeProvider';
+import { usePwaInstallStore } from './utils/pwaInstall';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -88,6 +89,10 @@ function InnerApp() {
   const clearedForResetRef = useRef(false);
   const syncedTzRef = useRef(false);
   const syncingGuestWorkoutRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    usePwaInstallStore.getState().init();
+  }, []);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;

@@ -7,6 +7,7 @@ import { kgToLbs, lbsToKg } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
 import { HapticRulerInput } from '../../components/inputs';
 import { MuscleBodygraphSvg, type BodygraphMode } from '../../components/rank/MuscleBodygraphSvg';
+import { MuscleLegendBar } from '../../components/rank/MuscleLegendBar';
 import {
   AppButton,
   AppCard,
@@ -261,6 +262,8 @@ export function RanksTabScreen() {
               <MuscleBodygraphSvg muscles={muscles} side="front" mode={bgMode} isFemale={isFemale} height={layout.bodygraphHeight} />
               <MuscleBodygraphSvg muscles={muscles} side="back" mode={bgMode} isFemale={isFemale} height={layout.bodygraphHeight} />
             </Pressable>
+
+            {bgMode === 'capability' ? <MuscleLegendBar compact /> : null}
           </AppCard>
         </View>
       )}

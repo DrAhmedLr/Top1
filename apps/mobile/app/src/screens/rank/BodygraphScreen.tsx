@@ -11,6 +11,7 @@ import {
 } from '@apexlift/shared';
 import { trpc } from '../../api/trpc';
 import { MuscleBodygraphSvg, type BodygraphMode } from '../../components/rank/MuscleBodygraphSvg';
+import { MuscleLegendBar } from '../../components/rank/MuscleLegendBar';
 import {
   AppCard,
   AppText,
@@ -105,7 +106,9 @@ export function BodygraphScreen() {
           height={330}
         />
 
-        {mode === 'recovery' ? (
+        {mode === 'capability' ? (
+          <MuscleLegendBar compact />
+        ) : mode === 'recovery' ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }}>
             {(['fresh', 'ready', 'recovering', 'fatigued'] as const).map((band) => (
               <View key={band} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>

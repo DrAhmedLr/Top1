@@ -58,6 +58,17 @@ export const signUpInputSchema = z.object({
   benchmarkConfirmedByUser: z.boolean().optional(),
   starterChallengeMetricId: z.string().max(40).optional(),
   starterChallengeValue: z.number().min(0).max(5000).optional(),
+  starterChallenges: z
+    .array(
+      z.object({
+        metricId: z.string().max(40),
+        value: z.number().min(0).max(5000),
+        loadKg: z.number().min(0).max(1000).optional(),
+        reps: z.number().int().min(1).max(30).optional(),
+      })
+    )
+    .max(20)
+    .optional(),
   avatarConfig: avatarConfigSchema.optional(),
   onboardingBenchmarks: z
     .array(
