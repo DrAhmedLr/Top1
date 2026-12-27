@@ -193,8 +193,8 @@ export function stationThresholdReadings(
 export function formatStationValue(id: OutdoorMetricId, value: number): string {
   const station = OUTDOOR_STATION_MAP.get(id);
   if (!station) return String(value);
-  if (id === 'dead_hang' || id === 'sprint_400m') return `${Math.round(value)} s`;
-  if (id === 'broad_jump') return `${value.toFixed(2)} m`;
+  if (id === 'dead_hang' || id === 'sprint_400m') return `${Math.round(value)}s`;
+  if (id === 'broad_jump') return `${value.toFixed(2)}m`;
   if (id === 'run_5k') {
     const mins = Math.floor(value);
     const secs = Math.round((value - mins) * 60);

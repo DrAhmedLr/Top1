@@ -11,42 +11,37 @@ export interface StationCopy {
 export interface EventCopy {
   metaTitle: string;
   metaDescription: string;
-  navEdition: string;
   navLogin: string;
-  navApply: string;
-  heroLocation: string;
-  heroDate: string;
+  heroMeta: string;
   heroTitle: string;
   heroLead: string;
   heroCta: string;
-  heroSecondary: string;
+  heroScarcity: string;
+  appliedCountSuffix: string;
   countdownLabels: { days: string; hours: string; minutes: string; seconds: string };
   eventLiveLabel: string;
-  capacityLabel: string;
-  appliedSuffix: string;
-  dialCaption: string;
-  dialUnverified: string;
-  stationsTitle: string;
-  stationsLead: string;
+  prestigeLeadersLabel: string;
+  prestigeSponsorsLabel: string;
+  leaderRoles: { boost: string; coleader_zakaria: string; coleader_ahmed: string };
+  leaderReachUnits: { boost: string; coleader_zakaria: string };
+  flowTitle: string;
+  flowSteps: Array<{ time: string; title: string; detail: string }>;
+  standardsTitle: string;
   maleLabel: string;
   femaleLabel: string;
   topLabel: string;
-  areaLabels: { push: string; pull: string; lower: string; running: string };
   stations: Record<OutdoorMetricId, StationCopy>;
-  scheduleTitle: string;
-  schedule: Array<{ time: string; title: string; detail: string }>;
-  partnersHeading: string;
-  leadersHeading: string;
-  leaderRoles: { boost: string; coleader_zakaria: string; coleader_ahmed: string };
   applyTitle: string;
   applyLead: string;
-  steps: [string, string, string];
+  steps: [string, string];
   fields: {
     fullName: string;
+    fullNamePlaceholder: string;
     email: string;
+    emailPlaceholder: string;
     phone: string;
-    phoneHint: string;
     city: string;
+    cityPlaceholder: string;
     instagram: string;
     optional: string;
     sex: string;
@@ -54,10 +49,8 @@ export interface EventCopy {
     bodyweight: string;
     discipline: string;
     experience: string;
-    notes: string;
-    notesPlaceholder: string;
-    attendConfirm: string;
-    filmingConfirm: string;
+    benchTapHint: string;
+    combinedConsent: string;
   };
   disciplines: Record<'calisthenics' | 'lifter' | 'runner' | 'hybrid', string>;
   experiences: Record<'beginner' | 'intermediate' | 'advanced' | 'competitive', string>;
@@ -65,15 +58,13 @@ export interface EventCopy {
   backBtn: string;
   submitBtn: string;
   submittingBtn: string;
-  seedTitle: string;
-  seedEmpty: string;
-  seedHint: string;
-  seedBadge: string;
+  seedInlinePrefix: string;
+  seedInlineSuffix: string;
+  passEyebrow: string;
   passTitle: string;
   passStatus: string;
-  passApplicant: string;
   passBody: string;
-  passNote: string;
+  passSeedLabel: string;
   duplicateError: string;
   genericError: string;
   footerPrivacy: string;
@@ -106,121 +97,130 @@ export interface EventCopy {
     successTitle: string;
     successBody: string;
   };
+  navEdition: string;
+  dialUnverified: string;
 }
 
 const EN: EventCopy = {
   metaTitle: 'TOP1 Challenge · Ain Diab, Casablanca · Jan 3, 2027',
   metaDescription:
-    'Fifty athletes. Seven outdoor calisthenics, bodyweight, and sprint benchmarks. Filmed live in Ain Diab, Casablanca on Sunday, Jan 3, 2027 at 08:00.',
-  navEdition: 'Casablanca 01',
+    '50 athletes. One Top 1. Outdoor calisthenics & sprint showdown filmed live in Ain Diab, Casablanca on Sunday, Jan 3 at 08:00.',
   navLogin: 'Member login',
-  navApply: 'Apply',
-  heroLocation: 'Ain Diab, Casablanca',
-  heroDate: 'Sunday, Jan 3, 2027 at 08:00',
-  heroTitle: 'Find out who is actually Top 1.',
+  navEdition: 'Casablanca 01',
+  dialUnverified: 'Self-reported',
+  heroMeta: 'Sunday, Jan 3 · 08:00 · Ain Diab, Casablanca',
+  heroTitle: '50 athletes. One Top 1.',
   heroLead:
-    'An invite-only outdoor combine at the Ain Diab calisthenics park. Fifty athletes train together, run seven standardized bodyweight and sprint tests on camera, and see where they truly stand.',
-  heroCta: 'Request a spot',
-  heroSecondary: 'Already invited? Sign in',
-  countdownLabels: { days: 'Days', hours: 'Hrs', minutes: 'Min', seconds: 'Sec' },
-  eventLiveLabel: 'Challenge day',
-  capacityLabel: '50 athletes max · Manual selection',
-  appliedSuffix: 'applications logged',
-  dialCaption: 'Select a station to inspect standards',
-  dialUnverified: 'Self-reported seed',
-  stationsTitle: 'Seven open-air benchmarks',
-  stationsLead:
-    'Every test runs strictly on bodyweight, park bars, and open asphalt at Ain Diab. Scores adjust for sex, age, and bodyweight inside the TOP1 ranking engine.',
+    'Outdoor calisthenics & sprint showdown filmed live for 1.4M+ viewers. Manual selection only.',
+  heroCta: 'Join the waitlist',
+  heroScarcity: '50 spots only · Filmed live',
+  appliedCountSuffix: 'applied',
+  countdownLabels: { days: 'd', hours: 'h', minutes: 'm', seconds: 's' },
+  eventLiveLabel: 'Live now',
+  prestigeLeadersLabel: 'Hosted & amplified by',
+  prestigeSponsorsLabel: 'Official partners',
+  leaderRoles: {
+    boost: 'Featured event boost',
+    coleader_zakaria: 'Co-leader',
+    coleader_ahmed: 'Founder & Co-leader',
+  },
+  leaderReachUnits: {
+    boost: 'audience',
+    coleader_zakaria: 'community',
+  },
+  flowTitle: 'How Sunday works',
+  flowSteps: [
+    {
+      time: '08:00',
+      title: 'Assemble & warm up',
+      detail: 'Check-in at Ain Diab calisthenics park, bibs, weigh-in, and cameras rolling.',
+    },
+    {
+      time: '09:00',
+      title: '7 open-air tests',
+      detail: 'Strict bodyweight and sprint heats: push-ups, pull-ups, dips, dead hang, broad jump, 400m, and 5 km.',
+    },
+    {
+      time: '11:30',
+      title: 'Crown Top 1',
+      detail: 'Verified results unlock inside the private TOP1.Fit app and #1 in Casablanca takes the title.',
+    },
+  ],
+  standardsTitle: 'What does Top 1% take?',
   maleLabel: 'Men',
   femaleLabel: 'Women',
   topLabel: 'Top',
-  areaLabels: { push: 'Push', pull: 'Pull', lower: 'Power', running: 'Speed & Engine' },
   stations: {
     pushups: {
       name: 'Strict push-ups',
       shortName: 'Push-ups',
       unitLabel: 'reps',
-      protocol: 'Straight trunk, chest to floor depth, full elbow lockout. Consecutive unbroken reps.',
+      protocol: 'Chest to floor, full lockout, zero rest on top.',
     },
     pullups: {
       name: 'Strict pull-ups',
       shortName: 'Pull-ups',
       unitLabel: 'reps',
-      protocol: 'Dead hang start, chin clearly over bar, zero kipping or swing. Full arm extension each rep.',
+      protocol: 'Dead hang to chin over bar. Zero swing or kipping.',
     },
     dips: {
       name: 'Parallel bar dips',
       shortName: 'Dips',
       unitLabel: 'reps',
-      protocol: 'Controlled descent to repeatable parallel depth, locked elbows at top. No swinging.',
+      protocol: 'Controlled parallel depth, full elbow lockout.',
     },
     dead_hang: {
       name: 'Bar dead hang',
       shortName: 'Dead hang',
-      unitLabel: 'sec',
-      protocol: 'Closed overhand grip, straight elbows, stopwatch runs until hands release or feet touch.',
+      unitLabel: 's',
+      protocol: 'Closed overhand grip, straight arms until release.',
     },
     broad_jump: {
-      name: 'Standing broad jump',
+      name: 'Broad jump',
       shortName: 'Broad jump',
       unitLabel: 'm',
-      protocol: 'Two-foot takeoff behind line, measured to the closest heel mark on landing. Best of 3.',
+      protocol: 'Two-foot takeoff, measured to nearest heel. Best of 3.',
     },
     sprint_400m: {
       name: '400m sprint',
       shortName: '400m',
-      unitLabel: 'sec',
-      protocol: 'Standing start on measured Ain Diab flat strip. Elapsed stopwatch time to the tenth.',
+      unitLabel: 's',
+      protocol: 'Standing start on measured Ain Diab flat strip.',
     },
     run_5k: {
       name: '5 km run',
       shortName: '5 km',
       unitLabel: 'min',
-      protocol: 'Measured coastal loop in Ain Diab. Mass heat start, chip/manual verified finish.',
+      protocol: 'Measured Ain Diab coastal loop. Mass heat start.',
     },
   },
-  scheduleTitle: 'Sunday timeline',
-  schedule: [
-    { time: '08:00', title: 'Check-in & briefing', detail: 'Bib assignment, weigh-in confirmation, and camera setup at the park.' },
-    { time: '08:30', title: 'Joint warm-up', detail: 'Community mobility, activation, and movement-standard demo.' },
-    { time: '09:00', title: 'Park & sprint gauntlet', detail: 'Heats rotate across push-ups, pull-ups, dips, dead hang, broad jump, and 400m.' },
-    { time: '10:45', title: '5 km coastal run', detail: 'Final engine separator along Ain Diab before standings lock.' },
-    { time: '11:30', title: 'Live standings & Top 1 crown', detail: 'Verified results published inside the private TOP1.Fit app.' },
-  ],
-  partnersHeading: 'Backed by',
-  leadersHeading: 'Hosted & amplified by',
-  leaderRoles: {
-    boost: 'Featured event boost',
-    coleader_zakaria: 'Co-leader',
-    coleader_ahmed: 'Co-leader & TOP1 founder',
-  },
-  applyTitle: 'Apply for Edition 01',
-  applyLead:
-    'Spots are manually selected by the two leaders. Enter your previous bodyweight or run stats to generate an unverified pre-event seed.',
-  steps: ['Identity', 'Pre-seed stats', 'Confirm'],
+  applyTitle: 'Request your spot',
+  applyLead: 'Two steps. Reviewed manually before we lock the 50 athletes.',
+  steps: ['Contact', 'Profile & stats'],
   fields: {
     fullName: 'Full name',
+    fullNamePlaceholder: 'Youssef Benali',
     email: 'Email',
-    phone: 'Phone / WhatsApp',
-    phoneHint: 'Used to send the exact park pin and acceptance invite.',
+    emailPlaceholder: 'you@example.com',
+    phone: 'WhatsApp number',
     city: 'City',
-    instagram: 'Instagram handle',
+    cityPlaceholder: 'Casablanca',
+    instagram: 'Instagram',
     optional: 'optional',
-    sex: 'Ranking category',
+    sex: 'Category',
     age: 'Age',
-    bodyweight: 'Bodyweight (kg)',
-    discipline: 'Primary discipline',
-    experience: 'Training level',
-    notes: 'Anything we should know',
-    notesPlaceholder: 'Recent PRs, injuries, or why you want to test Sunday',
-    attendConfirm: 'I can attend live in Ain Diab, Casablanca on Sunday, Jan 3, 2027 at 08:00.',
-    filmingConfirm: 'I consent to being filmed and photographed for TOP1 Challenge content.',
+    bodyweight: 'Weight (kg)',
+    discipline: 'Main style',
+    experience: 'Level',
+    benchTapHint: 'Tap any stats you know to preview your pre-event rank (optional)',
+    combinedConsent:
+      'I can attend Sunday, Jan 3 at 08:00 in Ain Diab and agree to be filmed for TOP1 Challenge.',
   },
   disciplines: {
     calisthenics: 'Calisthenics',
     lifter: 'Lifter',
     runner: 'Runner',
-    hybrid: 'Hybrid athlete',
+    hybrid: 'Hybrid',
   },
   experiences: {
     beginner: 'Beginner',
@@ -230,40 +230,38 @@ const EN: EventCopy = {
   },
   nextBtn: 'Continue',
   backBtn: 'Back',
-  submitBtn: 'Submit application',
-  submittingBtn: 'Logging application…',
-  seedTitle: 'Estimated pre-event seed',
-  seedEmpty: 'Enter at least one stat to estimate where you stand.',
-  seedHint: 'Calculated live with the TOP1 engine using sex, age, and bodyweight adjustments.',
-  seedBadge: 'Unverified · Prove it Sunday',
-  passTitle: 'Application logged',
+  submitBtn: 'Request my spot',
+  submittingBtn: 'Submitting…',
+  seedInlinePrefix: 'Estimated seed:',
+  seedInlineSuffix: 'Unverified — prove it Sunday',
+  passEyebrow: 'Edition 01 · Ain Diab, Casablanca',
+  passTitle: 'You’re on the review list',
   passStatus: 'Under manual review',
-  passApplicant: 'Applicant',
-  passBody: 'Both leaders review every profile manually before capping the field at 50 athletes.',
-  passNote: 'If selected, you will receive a personal single-use invite link via WhatsApp or email to unlock the TOP1.Fit app and receive the exact park pin.',
-  duplicateError: 'This email is already on the Edition 01 waitlist.',
-  genericError: 'Could not save your application. Check your details and try again.',
+  passBody: 'Selected athletes receive a private invite link on WhatsApp or email to unlock TOP1.Fit and get the exact park pin.',
+  passSeedLabel: 'Pre-event seed',
+  duplicateError: 'This email already applied for Edition 01.',
+  genericError: 'Check your details and confirm attendance to continue.',
   footerPrivacy: 'Privacy',
   footerAbout: 'How scoring works',
-  footerNote: 'Invitation-only access for accepted athletes.',
+  footerNote: 'Invitation-only access.',
   login: {
     title: 'Member login',
-    lead: 'Sign in with your accepted TOP1 account to access training, logs, and verified standings.',
+    lead: 'Sign in with your accepted TOP1 account to access training and verified standings.',
     identifier: 'Email or username',
     password: 'Password',
     submit: 'Sign in',
     submitting: 'Signing in…',
     forgot: 'Forgot password?',
     inviteOnly: 'Access is invitation-only after waitlist acceptance.',
-    backHome: 'Apply on the waitlist',
+    backHome: 'Join the waitlist',
     invalidError: 'Invalid email/username or password.',
   },
   invite: {
     loading: 'Verifying your invite…',
     invalidTitle: 'Invite link invalid or expired',
-    invalidBody: 'Each TOP1 invite works once and expires after 14 days. Contact the event leaders on WhatsApp if you need a fresh link.',
+    invalidBody: 'Each invite works once and expires after 14 days. Message the leaders on WhatsApp for a fresh link.',
     title: 'You’re in for Edition 01',
-    lead: 'Set your password to activate your athlete account and unlock the TOP1.Fit app before Sunday at 08:00.',
+    lead: 'Create your password to unlock TOP1.Fit before Sunday at 08:00.',
     username: 'Username',
     usernameHint: 'Lowercase letters, numbers, underscores or hyphens.',
     password: 'Create password',
@@ -278,116 +276,123 @@ const EN: EventCopy = {
 const FR: EventCopy = {
   metaTitle: 'TOP1 Challenge · Ain Diab, Casablanca · 3 janv. 2027',
   metaDescription:
-    'Cinquante athlètes. Sept tests calisthénie, poids du corps et sprint en plein air. Filmé en direct à Ain Diab, Casablanca le dimanche 3 janvier 2027 à 08h00.',
+    '50 athlètes. Un seul Top 1. Défi calisthénie & sprint en plein air filmé devant 1,4M+ d’audience à Ain Diab, Casablanca.',
+  navLogin: 'Connexion',
   navEdition: 'Casablanca 01',
-  navLogin: 'Connexion membre',
-  navApply: 'Postuler',
-  heroLocation: 'Ain Diab, Casablanca',
-  heroDate: 'Dimanche 3 janvier 2027 à 08h00',
-  heroTitle: 'Découvre qui est vraiment Top 1.',
+  dialUnverified: 'Déclaratif',
+  heroMeta: 'Dimanche 3 janvier · 08h00 · Ain Diab, Casablanca',
+  heroTitle: '50 athlètes. Un seul Top 1.',
   heroLead:
-    'Un combine en plein air sur invitation au parc de calisthénie d’Ain Diab. Cinquante athlètes s’entraînent ensemble, passent sept tests standardisés face caméra et mesurent leur vrai niveau.',
-  heroCta: 'Demander une place',
-  heroSecondary: 'Déjà invité ? Se connecter',
-  countdownLabels: { days: 'Jours', hours: 'H', minutes: 'Min', seconds: 'Sec' },
-  eventLiveLabel: 'Jour du challenge',
-  capacityLabel: '50 athlètes max · Sélection manuelle',
-  appliedSuffix: 'candidatures enregistrées',
-  dialCaption: 'Choisis un test pour voir les standards',
-  dialUnverified: 'Estimation déclarative',
-  stationsTitle: 'Sept tests en plein air',
-  stationsLead:
-    'Tout se joue au poids du corps, aux barres du parc et sur l’asphalte d’Ain Diab. Les scores s’ajustent selon le sexe, l’âge et le poids via le moteur TOP1.',
+    'Défi calisthénie & sprint en plein air filmé devant 1,4M+ d’audience. Sur sélection uniquement.',
+  heroCta: 'Rejoindre la liste',
+  heroScarcity: '50 places uniquement · Filmé en direct',
+  appliedCountSuffix: 'inscrits',
+  countdownLabels: { days: 'j', hours: 'h', minutes: 'm', seconds: 's' },
+  eventLiveLabel: 'En cours',
+  prestigeLeadersLabel: 'Organisé & amplifié par',
+  prestigeSponsorsLabel: 'Partenaires officiels',
+  leaderRoles: {
+    boost: 'Boost officiel',
+    coleader_zakaria: 'Co-leader',
+    coleader_ahmed: 'Fondateur & Co-leader',
+  },
+  leaderReachUnits: {
+    boost: 'audience',
+    coleader_zakaria: 'communauté',
+  },
+  flowTitle: 'Comment se passe dimanche',
+  flowSteps: [
+    {
+      time: '08:00',
+      title: 'Rassemblement & échauffement',
+      detail: 'Accueil au parc d’Ain Diab, dossards, pesée et caméras en place.',
+    },
+    {
+      time: '09:00',
+      title: '7 tests en plein air',
+      detail: 'Vagues strictes : pompes, tractions, dips, dead hang, saut en longueur, 400 m et 5 km.',
+    },
+    {
+      time: '11:30',
+      title: 'Sacre du Top 1',
+      detail: 'Les résultats vérifiés débloquent l’app TOP1.Fit et couronnent le #1 à Casablanca.',
+    },
+  ],
+  standardsTitle: 'Le niveau pour viser Top 1%',
   maleLabel: 'Hommes',
   femaleLabel: 'Femmes',
   topLabel: 'Top',
-  areaLabels: { push: 'Poussée', pull: 'Tirage', lower: 'Puissance', running: 'Vitesse & Endurance' },
   stations: {
     pushups: {
       name: 'Pompes strictes',
       shortName: 'Pompes',
       unitLabel: 'reps',
-      protocol: 'Corps gainé, poitrine au sol, bras verrouillés en haut. Répétitions consécutives strictes.',
+      protocol: 'Poitrine au sol, bras verrouillés, sans temps mort.',
     },
     pullups: {
       name: 'Tractions strictes',
       shortName: 'Tractions',
       unitLabel: 'reps',
-      protocol: 'Départ bras tendus, menton au-dessus de la barre, sans élan ni kipping.',
+      protocol: 'Bras tendus jusqu’au menton au-dessus de la barre, sans élan.',
     },
     dips: {
-      name: 'Dips aux barres parallèles',
+      name: 'Dips parallèles',
       shortName: 'Dips',
       unitLabel: 'reps',
-      protocol: 'Descente contrôlée à la parallèle et extension complète des coudes sans balancement.',
+      protocol: 'Descente contrôlée et extension complète des coudes.',
     },
     dead_hang: {
-      name: 'Suspension passive',
+      name: 'Suspension barre',
       shortName: 'Dead hang',
       unitLabel: 's',
-      protocol: 'Prise pronation fermée, bras tendus. Le chrono tourne jusqu’au lâcher.',
+      protocol: 'Prise pronation fermée, bras tendus jusqu’au lâcher.',
     },
     broad_jump: {
-      name: 'Saut en longueur sans élan',
+      name: 'Saut en longueur',
       shortName: 'Saut long.',
       unitLabel: 'm',
-      protocol: 'Impulsion deux pieds derrière la ligne, mesurée au talon le plus proche. Meilleur sur 3.',
+      protocol: 'Impulsion deux pieds, mesuré au talon. Meilleur sur 3.',
     },
     sprint_400m: {
       name: 'Sprint 400 m',
       shortName: '400m',
       unitLabel: 's',
-      protocol: 'Départ debout sur piste mesurée à Ain Diab. Chrono au dixième.',
+      protocol: 'Départ debout sur piste mesurée à Ain Diab.',
     },
     run_5k: {
       name: 'Course 5 km',
       shortName: '5 km',
       unitLabel: 'min',
-      protocol: 'Boucle côtière mesurée à Ain Diab. Départ groupé et arrivée chronométrée.',
+      protocol: 'Boucle côtière mesurée à Ain Diab. Départ groupé.',
     },
   },
-  scheduleTitle: 'Programme du dimanche',
-  schedule: [
-    { time: '08:00', title: 'Accueil & briefing', detail: 'Remise des dossards, pesée et installation caméra au parc.' },
-    { time: '08:30', title: 'Échauffement collectif', detail: 'Mobilité, activation et démonstration des standards de jugement.' },
-    { time: '09:00', title: 'Épreuves parc & sprint', detail: 'Vagues sur pompes, tractions, dips, dead hang, saut et 400 m.' },
-    { time: '10:45', title: 'Course 5 km', detail: 'Dernière épreuve d’endurance le long d’Ain Diab avant clôture.' },
-    { time: '11:30', title: 'Classement & sacre Top 1', detail: 'Résultats vérifiés publiés dans l’app privée TOP1.Fit.' },
-  ],
-  partnersHeading: 'Soutenu par',
-  leadersHeading: 'Organisé & amplifié par',
-  leaderRoles: {
-    boost: 'Boost officiel de l’événement',
-    coleader_zakaria: 'Co-leader',
-    coleader_ahmed: 'Co-leader & fondateur TOP1',
-  },
-  applyTitle: 'Postuler pour l’Édition 01',
-  applyLead:
-    'Les places sont attribuées manuellement par les deux leaders. Entre tes anciennes stats pour générer une estimation avant le jour J.',
-  steps: ['Identité', 'Pré-classement', 'Confirmation'],
+  applyTitle: 'Demander une place',
+  applyLead: 'Deux étapes rapides. Sélection manuelle avant de clôturer les 50 athlètes.',
+  steps: ['Contact', 'Profil & stats'],
   fields: {
     fullName: 'Nom complet',
+    fullNamePlaceholder: 'Youssef Benali',
     email: 'E-mail',
-    phone: 'Téléphone / WhatsApp',
-    phoneHint: 'Pour envoyer le point GPS exact et le lien d’invitation.',
+    emailPlaceholder: 'vous@exemple.com',
+    phone: 'Numéro WhatsApp',
     city: 'Ville',
-    instagram: 'Compte Instagram',
+    cityPlaceholder: 'Casablanca',
+    instagram: 'Instagram',
     optional: 'optionnel',
     sex: 'Catégorie',
     age: 'Âge',
-    bodyweight: 'Poids de corps (kg)',
-    discipline: 'Discipline principale',
+    bodyweight: 'Poids (kg)',
+    discipline: 'Style principal',
     experience: 'Niveau',
-    notes: 'Infos complémentaires',
-    notesPlaceholder: 'Records récents, blessures ou motivation pour dimanche',
-    attendConfirm: 'Je peux être présent à Ain Diab, Casablanca le dimanche 3 janvier 2027 à 08h00.',
-    filmingConfirm: 'J’accepte d’être filmé et photographié pour les contenus TOP1 Challenge.',
+    benchTapHint: 'Sélectionne les stats que tu connais pour estimer ton rang (optionnel)',
+    combinedConsent:
+      'Je peux être présent dimanche 3 janvier à 08h00 à Ain Diab et j’accepte d’être filmé.',
   },
   disciplines: {
     calisthenics: 'Calisthénie',
-    lifter: 'Musculation / Force',
-    runner: 'Course à pied',
-    hybrid: 'Athlète hybride',
+    lifter: 'Force / Muscu',
+    runner: 'Course',
+    hybrid: 'Hybride',
   },
   experiences: {
     beginner: 'Débutant',
@@ -397,40 +402,38 @@ const FR: EventCopy = {
   },
   nextBtn: 'Continuer',
   backBtn: 'Retour',
-  submitBtn: 'Envoyer la candidature',
-  submittingBtn: 'Enregistrement…',
-  seedTitle: 'Estimation avant événement',
-  seedEmpty: 'Renseigne au moins un test pour estimer ton classement.',
-  seedHint: 'Calculé en direct par le moteur TOP1 avec ajustement sexe, âge et poids.',
-  seedBadge: 'Non vérifié · À prouver dimanche',
-  passTitle: 'Candidature enregistrée',
-  passStatus: 'En cours de sélection',
-  passApplicant: 'Candidat',
-  passBody: 'Les deux leaders examinent chaque profil manuellement pour sélectionner les 50 athlètes.',
-  passNote: 'Si tu es retenu, tu recevras un lien d’invitation unique par WhatsApp ou e-mail pour débloquer TOP1.Fit et la localisation exacte.',
-  duplicateError: 'Cet e-mail est déjà inscrit sur la liste d’attente.',
-  genericError: 'Impossible d’enregistrer la candidature. Vérifie tes champs et réessaie.',
+  submitBtn: 'Envoyer ma demande',
+  submittingBtn: 'Envoi…',
+  seedInlinePrefix: 'Rang estimé :',
+  seedInlineSuffix: 'Non vérifié — à prouver dimanche',
+  passEyebrow: 'Édition 01 · Ain Diab, Casablanca',
+  passTitle: 'Tu es dans la sélection',
+  passStatus: 'En cours d’examen',
+  passBody: 'Les athlètes retenus reçoivent un lien d’invitation privé par WhatsApp ou e-mail pour débloquer TOP1.Fit et la localisation exacte.',
+  passSeedLabel: 'Rang estimé',
+  duplicateError: 'Cet e-mail est déjà inscrit pour l’Édition 01.',
+  genericError: 'Vérifie tes informations et confirme ta présence pour continuer.',
   footerPrivacy: 'Confidentialité',
-  footerAbout: 'Méthode de scoring',
-  footerNote: 'Accès sur invitation uniquement après acceptation.',
+  footerAbout: 'Scoring',
+  footerNote: 'Accès sur invitation uniquement.',
   login: {
     title: 'Connexion membre',
-    lead: 'Connecte-toi avec ton compte TOP1 accepté pour accéder à l’entraînement et aux classements.',
+    lead: 'Connecte-toi avec ton compte TOP1 accepté pour accéder à l’app.',
     identifier: 'E-mail ou pseudo',
     password: 'Mot de passe',
     submit: 'Se connecter',
     submitting: 'Connexion…',
     forgot: 'Mot de passe oublié ?',
-    inviteOnly: 'Accès strictement sur invitation après validation.',
-    backHome: 'Postuler sur la liste d’attente',
+    inviteOnly: 'Accès sur invitation uniquement après sélection.',
+    backHome: 'Rejoindre la liste',
     invalidError: 'Identifiant ou mot de passe incorrect.',
   },
   invite: {
     loading: 'Vérification de ton invitation…',
-    invalidTitle: 'Lien d’invitation invalide ou expiré',
-    invalidBody: 'Chaque invitation TOP1 fonctionne une seule fois pendant 14 jours. Contacte les organisateurs sur WhatsApp si besoin.',
-    title: 'Tu es retenu pour l’Édition 01',
-    lead: 'Choisis ton mot de passe pour activer ton compte et débloquer TOP1.Fit avant dimanche 08h00.',
+    invalidTitle: 'Lien invalide ou expiré',
+    invalidBody: 'Chaque invitation est valable une fois pendant 14 jours. Contacte les organisateurs sur WhatsApp si besoin.',
+    title: 'Bienvenue dans l’Édition 01',
+    lead: 'Crée ton mot de passe pour débloquer TOP1.Fit avant dimanche 08h00.',
     username: 'Pseudo',
     usernameHint: 'Lettres minuscules, chiffres, tirets ou underscores.',
     password: 'Mot de passe',
@@ -445,116 +448,88 @@ const FR: EventCopy = {
 const AR: EventCopy = {
   metaTitle: 'TOP1 Challenge · عين الذئاب، الدار البيضاء · 3 يناير 2027',
   metaDescription:
-    'خمسون رياضياً. سبعة اختبارات كاليستنكس ووزن الجسم والجري في الهواء الطلق. تصوير مباشر في عين الذئاب، الدار البيضاء يوم الأحد 3 يناير 2027 الساعة 08:00.',
-  navEdition: 'الدار البيضاء 01',
+    '50 رياضياً. رقم 1 واحد. تحدي كاليستنكس وعدو في الهواء الطلق يُصوَّر مباشرة في عين الذئاب، الدار البيضاء.',
   navLogin: 'دخول الأعضاء',
-  navApply: 'سجّل الآن',
-  heroLocation: 'عين الذئاب، الدار البيضاء',
-  heroDate: 'الأحد 3 يناير 2027 · الساعة 08:00',
-  heroTitle: 'اكتشف من هو الأول فعلياً.',
+  navEdition: 'الدار البيضاء 01',
+  dialUnverified: 'تقدير ذاتي',
+  heroMeta: 'الأحد 3 يناير · 08:00 · عين الذئاب، الدار البيضاء',
+  heroTitle: '50 رياضياً. رقم 1 واحد.',
   heroLead:
-    'تحدٍّ ميداني بدعوات محدودة في حديقة الكاليستنكس بعين الذئاب. خمسون رياضياً يتدربون معاً ويخوضون سبعة اختبارات قياسية أمام الكاميرا لمعرفة الترتيب الحقيقي.',
-  heroCta: 'اطلب مقعدك',
-  heroSecondary: 'لديك دعوة؟ سجّل الدخول',
-  countdownLabels: { days: 'يوم', hours: 'ساعة', minutes: 'دقيقة', seconds: 'ثانية' },
-  eventLiveLabel: 'يوم التحدي',
-  capacityLabel: 'الحد الأقصى 50 رياضياً · اختيار يدوي',
-  appliedSuffix: 'طلب مسجّل',
-  dialCaption: 'اختر اختباراً لعرض المعايير',
-  dialUnverified: 'تقدير ذاتي أولي',
-  stationsTitle: 'سبعة اختبارات في الهواء الطلق',
-  stationsLead:
-    'تُجرى جميع الاختبارات بوزن الجسم وعلى عقلة الحديقة والمضمار في عين الذئاب. تُعدَّل النتائج حسب الجنس والعمر والوزن عبر محرك TOP1.',
+    'تحدي كاليستنكس وعدو في الهواء الطلق يُصوَّر مباشرة أمام جمهور يتجاوز 1.4 مليون. بالاختيار فقط.',
+  heroCta: 'انضم لقائمة الانتظار',
+  heroScarcity: '50 مقعداً فقط · تصوير مباشر',
+  appliedCountSuffix: 'طلب',
+  countdownLabels: { days: 'ي', hours: 'س', minutes: 'د', seconds: 'ث' },
+  eventLiveLabel: 'مباشر الآن',
+  prestigeLeadersLabel: 'بتنظيم ودعم',
+  prestigeSponsorsLabel: 'الشركاء الرسميون',
+  leaderRoles: {
+    boost: 'دعم إعلامي رئيسي',
+    coleader_zakaria: 'قائد مشارك',
+    coleader_ahmed: 'المؤسس وقائد مشارك',
+  },
+  leaderReachUnits: {
+    boost: 'متابع',
+    coleader_zakaria: 'متابع',
+  },
+  flowTitle: 'برنامج يوم الأحد',
+  flowSteps: [
+    {
+      time: '08:00',
+      title: 'التجمع والإحماء',
+      detail: 'تسجيل الحضور بحديقة عين الذئاب وتوزيع الأرقام وتجهيز الكاميرات.',
+    },
+    {
+      time: '09:00',
+      title: '7 اختبارات ميدانية',
+      detail: 'ضغط، عقلة، متوازي، تعلّق، وثب طويل، 400 متر، وجري 5 كم.',
+    },
+    {
+      time: '11:30',
+      title: 'تتويج Top 1',
+      detail: 'تظهر النتائج الموثقة داخل تطبيق TOP1.Fit الخاص ويُتوَّج الأول في الدار البيضاء.',
+    },
+  ],
+  standardsTitle: 'ماذا يتطلب Top 1%؟',
   maleLabel: 'رجال',
   femaleLabel: 'نساء',
   topLabel: 'أفضل',
-  areaLabels: { push: 'دفع', pull: 'سحب', lower: 'قوة انفجارية', running: 'سرعة وتحمّل' },
   stations: {
-    pushups: {
-      name: 'ضغط قياسي',
-      shortName: 'ضغط',
-      unitLabel: 'تكرار',
-      protocol: 'جسم مستقيم، نزول حتى اقتراب الصدر من الأرض وفرد كامل للمرفقين دون توقف.',
-    },
-    pullups: {
-      name: 'عقلة قياسية',
-      shortName: 'عقلة',
-      unitLabel: 'تكرار',
-      protocol: 'بداية بتعلّق كامل، الذقن فوق العقلة دون مرجحة، ونزول كامل كل تكرار.',
-    },
-    dips: {
-      name: 'متوازي (Dips)',
-      shortName: 'متوازي',
-      unitLabel: 'تكرار',
-      protocol: 'نزول متحكم فيه إلى العمق القياسي وفرد كامل للمرفقين بدون تأرجح.',
-    },
-    dead_hang: {
-      name: 'تعلّق ثابت على العقلة',
-      shortName: 'تعلّق',
-      unitLabel: 'ث',
-      protocol: 'قبضة مغلقة وذراعان مستقيمتان. يتوقف المؤقت عند الإفلات أو لمس الأرض.',
-    },
-    broad_jump: {
-      name: 'وثب طويل من الثبات',
-      shortName: 'وثب طويل',
-      unitLabel: 'م',
-      protocol: 'انطلاق بالقدمين خلف الخط وقياس أقرب أثر للكعب. أفضل محاولة من 3.',
-    },
-    sprint_400m: {
-      name: 'عدو 400 متر',
-      shortName: '400م',
-      unitLabel: 'ث',
-      protocol: 'انطلاق من الوقوف على مسار مقاس في عين الذئاب وتوقيت دقيق.',
-    },
-    run_5k: {
-      name: 'جري 5 كم',
-      shortName: '5 كم',
-      unitLabel: 'دقيقة',
-      protocol: 'مسار ساحلي مقاس في عين الذئاب بانطلاق جماعي وتوثيق زمن الوصول.',
-    },
+    pushups: { name: 'ضغط قياسي', shortName: 'ضغط', unitLabel: 'تكرار', protocol: 'نزول كامل وفرد تام للمرفقين دون توقف.' },
+    pullups: { name: 'عقلة قياسية', shortName: 'عقلة', unitLabel: 'تكرار', protocol: 'من التعلّق الكامل حتى الذقن فوق العقلة دون مرجحة.' },
+    dips: { name: 'متوازي', shortName: 'متوازي', unitLabel: 'تكرار', protocol: 'نزول متوازن وفرد كامل في الأعلى.' },
+    dead_hang: { name: 'تعلّق ثابت', shortName: 'تعلّق', unitLabel: 'ث', protocol: 'قبضة مغلقة وذراعان مستقيمتان حتى الإفلات.' },
+    broad_jump: { name: 'وثب طويل', shortName: 'وثب طويل', unitLabel: 'م', protocol: 'انطلاق بالقدمين وقياس أقرب أثر للكعب. أفضل 3 محاولات.' },
+    sprint_400m: { name: 'عدو 400م', shortName: '400م', unitLabel: 'ث', protocol: 'انطلاق من الوقوف على مسار مقاس في عين الذئاب.' },
+    run_5k: { name: 'جري 5 كم', shortName: '5 كم', unitLabel: 'دقيقة', protocol: 'مسار ساحلي مقاس في عين الذئاب بانطلاق جماعي.' },
   },
-  scheduleTitle: 'برنامج يوم الأحد',
-  schedule: [
-    { time: '08:00', title: 'التسجيل والإحاطة', detail: 'توزيع الأرقام، تأكيد الوزن، وتجهيز الكاميرات.' },
-    { time: '08:30', title: 'إحماء جماعي', detail: 'مرونة، تهيئة، وشرح معايير التحكيم.' },
-    { time: '09:00', title: 'اختبارات الحديقة والسرعة', detail: 'مجموعات تتناوب على الضغط والعقلة والمتوازي والتعلّق والوثب و400 م.' },
-    { time: '10:45', title: 'جري 5 كم', detail: 'الاختبار الختامي للتحمّل على ساحل عين الذئاب.' },
-    { time: '11:30', title: 'الترتيب وتتويج Top 1', detail: 'نشر النتائج الموثقة داخل تطبيق TOP1.Fit الخاص.' },
-  ],
-  partnersHeading: 'برعاية',
-  leadersHeading: 'بتنظيم ودعم',
-  leaderRoles: {
-    boost: 'دعم إعلامي رئيسي للحدث',
-    coleader_zakaria: 'قائد مشارك',
-    coleader_ahmed: 'قائد مشارك ومؤسس TOP1',
-  },
-  applyTitle: 'التقديم للنسخة 01',
-  applyLead:
-    'يتم اختيار المشاركين يدوياً من طرف القائدين. أدخل أرقامك السابقة لتحصل على تقدير أولي قبل يوم التحدي.',
-  steps: ['البيانات', 'أرقامك الأولية', 'التأكيد'],
+  applyTitle: 'اطلب مقعدك',
+  applyLead: 'خطوتان فقط. مراجعة يدوية لاختيار 50 رياضياً.',
+  steps: ['التواصل', 'الملف والأرقام'],
   fields: {
     fullName: 'الاسم الكامل',
+    fullNamePlaceholder: 'يوسف بنعلي',
     email: 'البريد الإلكتروني',
-    phone: 'الهاتف / واتساب',
-    phoneHint: 'لإرسال موقع الحديقة الدقيق ورابط الدعوة عند القبول.',
+    emailPlaceholder: 'you@example.com',
+    phone: 'رقم واتساب',
     city: 'المدينة',
-    instagram: 'حساب إنستغرام',
+    cityPlaceholder: 'الدار البيضاء',
+    instagram: 'إنستغرام',
     optional: 'اختياري',
     sex: 'الفئة',
     age: 'العمر',
-    bodyweight: 'وزن الجسم (كغ)',
-    discipline: 'التخصص الأساسي',
+    bodyweight: 'الوزن (كغ)',
+    discipline: 'التخصص',
     experience: 'المستوى',
-    notes: 'ملاحظات إضافية',
-    notesPlaceholder: 'أفضل أرقامك الأخيرة أو سبب رغبتك في المشاركة',
-    attendConfirm: 'أؤكد قدرتي على الحضور في عين الذئاب، الدار البيضاء يوم الأحد 3 يناير 2027 الساعة 08:00.',
-    filmingConfirm: 'أوافق على التصوير الفوتوغرافي والفيديو لمحتوى TOP1 Challenge.',
+    benchTapHint: 'اضغط على الأرقام التي تعرفها لتقدير تصنيفك (اختياري)',
+    combinedConsent:
+      'أؤكد حضوري يوم الأحد 3 يناير الساعة 08:00 في عين الذئاب وأوافق على التصوير.',
   },
   disciplines: {
     calisthenics: 'كاليستنكس',
-    lifter: 'رفع أثقال وقوة',
+    lifter: 'قوة / أثقال',
     runner: 'جري',
-    hybrid: 'رياضي هجين',
+    hybrid: 'هجين',
   },
   experiences: {
     beginner: 'مبتدئ',
@@ -565,47 +540,45 @@ const AR: EventCopy = {
   nextBtn: 'متابعة',
   backBtn: 'رجوع',
   submitBtn: 'إرسال الطلب',
-  submittingBtn: 'جارٍ تسجيل الطلب…',
-  seedTitle: 'التصنيف التقديري قبل الحدث',
-  seedEmpty: 'أدخل رقماً واحداً على الأقل لتقدير مستواك.',
-  seedHint: 'محسوب مباشرة عبر محرك TOP1 حسب الجنس والعمر والوزن.',
-  seedBadge: 'غير موثّق · أثبته يوم الأحد',
-  passTitle: 'تم تسجيل طلبك',
+  submittingBtn: 'جارٍ الإرسال…',
+  seedInlinePrefix: 'التصنيف التقديري:',
+  seedInlineSuffix: 'غير موثّق — أثبته يوم الأحد',
+  passEyebrow: 'النسخة 01 · عين الذئاب، الدار البيضاء',
+  passTitle: 'تم تسجيل طلبك للمراجعة',
   passStatus: 'قيد المراجعة اليدوية',
-  passApplicant: 'رقم الطلب',
-  passBody: 'يراجع القائدان جميع الطلبات يدوياً لاختيار أفضل 50 رياضياً.',
-  passNote: 'عند القبول، سيصلك رابط دعوة شخصي عبر واتساب أو البريد لتفعيل حسابك في TOP1.Fit واستلام موقع التجمع.',
-  duplicateError: 'هذا البريد الإلكتروني مسجّل مسبقاً في قائمة الانتظار.',
-  genericError: 'تعذر حفظ الطلب. تحقق من البيانات وأعد المحاولة.',
+  passBody: 'المقبولون يحصلون على رابط دعوة خاص عبر واتساب أو البريد لفتح TOP1.Fit واستلام موقع الحديقة الدقيق.',
+  passSeedLabel: 'التصنيف الأولي',
+  duplicateError: 'هذا البريد مسجل مسبقاً في النسخة 01.',
+  genericError: 'تحقق من البيانات وأكد الحضور للمتابعة.',
   footerPrivacy: 'الخصوصية',
   footerAbout: 'آلية التقييم',
-  footerNote: 'الدخول للتطبيق عبر الدعوة فقط بعد القبول.',
+  footerNote: 'الدخول عبر الدعوة فقط.',
   login: {
     title: 'دخول الأعضاء',
-    lead: 'سجّل الدخول بحسابك المقبول للوصول إلى التدريبات والنتائج الموثقة.',
+    lead: 'سجّل الدخول بحسابك المقبول للوصول إلى التطبيق.',
     identifier: 'البريد الإلكتروني أو اسم المستخدم',
     password: 'كلمة المرور',
     submit: 'تسجيل الدخول',
     submitting: 'جارٍ الدخول…',
     forgot: 'نسيت كلمة المرور؟',
-    inviteOnly: 'الدخول مخصص للمدعوين فقط بعد القبول من قائمة الانتظار.',
-    backHome: 'التقديم على قائمة الانتظار',
+    inviteOnly: 'الدخول عبر الدعوة فقط بعد القبول.',
+    backHome: 'انضم لقائمة الانتظار',
     invalidError: 'بيانات الدخول غير صحيحة.',
   },
   invite: {
     loading: 'جارٍ التحقق من الدعوة…',
     invalidTitle: 'رابط الدعوة غير صالح أو منتهي',
-    invalidBody: 'كل رابط دعوة يُستخدم مرة واحدة وصالح لمدة 14 يوماً. تواصل مع المنظمين على واتساب لطلب رابط جديد.',
+    invalidBody: 'كل دعوة تعمل مرة واحدة لمدة 14 يوماً. تواصل مع المنظمين على واتساب لرابط جديد.',
     title: 'تم قبولك في النسخة 01',
-    lead: 'أنشئ كلمة مرور لتفعيل حسابك وفتح تطبيق TOP1.Fit قبل يوم الأحد الساعة 08:00.',
+    lead: 'أنشئ كلمة مرور لفتح تطبيق TOP1.Fit قبل يوم الأحد الساعة 08:00.',
     username: 'اسم المستخدم',
     usernameHint: 'أحرف إنجليزية صغيرة، أرقام، أو شرطات.',
-    password: 'كلمة المرور الجديدة',
+    password: 'كلمة المرور',
     passwordHint: '8 أحرف على الأقل.',
     submit: 'تفعيل الحساب',
     submitting: 'جارٍ التفعيل…',
     successTitle: 'تم تفعيل حسابك',
-    successBody: 'جارٍ نقلك إلى لوحة TOP1…',
+    successBody: 'جارٍ فتح حسابك في TOP1…',
   },
 };
 
