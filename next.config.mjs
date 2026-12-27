@@ -5,6 +5,9 @@ export default (phase) => ({
   distDir: phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next',
   devIndicators: false,
   serverExternalPackages: ['@libsql/client', 'libsql'],
+  outputFileTracingIncludes: {
+    '/api/app-shell': ['./public/app-manifest.json'],
+  },
   webpack(config, { isServer }) {
     const rootNodeModules = path.resolve(process.cwd(), 'node_modules');
     config.resolve.modules = [rootNodeModules, ...(config.resolve.modules || ['node_modules'])];

@@ -1,5 +1,22 @@
-import appManifest from '@/public/app-manifest.json';
+import fs from 'node:fs';
+import path from 'node:path';
 import { appShellContentSecurityPolicy } from '@/lib/securityHeaders';
+
+interface AppManifest {
+  css: string;
+  js: string;
+  sourceHash?: string;
+  syncedAt?: string;
+}
+
+let cachedManifest: AppManifest | null = null;
+
+function loadAppManifest(): AppManifest {
+  if (cachedManifest) return cachedManifest;
+  const manifestPath = path.join(process.cwd(), 'public', 'app-manifest.json');
+  cachedManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as AppManifest;
+  return cachedManifest;
+}
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,7 +31,7 @@ const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://top1.fit').replac
 export async function GET(request: Request) {
   // Always mint a fresh cryptographic nonce server-side; never trust incoming headers.
   const nonce = crypto.randomUUID();
-  const { css, js } = appManifest;
+  const { css, js } = loadAppManifest();
   const csp = appShellContentSecurityPolicy(nonce);
   const requestOrigin = (() => {
     try {
