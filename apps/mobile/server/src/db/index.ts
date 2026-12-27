@@ -12,6 +12,7 @@ const DDL_STATEMENTS = [
     id TEXT PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user',
     username TEXT NOT NULL UNIQUE,
     display_name TEXT NOT NULL,
     bio TEXT NOT NULL DEFAULT '',
@@ -188,54 +189,6 @@ const DDL_STATEMENTS = [
     rank_division INTEGER NOT NULL,
     recorded_at TEXT NOT NULL
   );`,
-  `CREATE TABLE IF NOT EXISTS macro_goals (
-    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    daily_calories_goal INTEGER NOT NULL DEFAULT 2400,
-    daily_protein_goal INTEGER NOT NULL DEFAULT 180,
-    daily_carbs_goal INTEGER NOT NULL DEFAULT 250,
-    daily_fat_goal INTEGER NOT NULL DEFAULT 70,
-    updated_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS foods (
-    id TEXT PRIMARY KEY,
-    author_id TEXT REFERENCES users(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    brand TEXT NOT NULL DEFAULT '',
-    barcode TEXT,
-    serving_size REAL NOT NULL DEFAULT 100,
-    serving_unit TEXT NOT NULL DEFAULT 'g',
-    calories REAL NOT NULL DEFAULT 0,
-    protein_g REAL NOT NULL DEFAULT 0,
-    carbs_g REAL NOT NULL DEFAULT 0,
-    fat_g REAL NOT NULL DEFAULT 0,
-    is_common INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS food_logs (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    date_iso TEXT NOT NULL,
-    meal_type TEXT NOT NULL DEFAULT 'lunch',
-    food_id TEXT,
-    food_name TEXT NOT NULL,
-    servings REAL NOT NULL DEFAULT 1,
-    calories REAL NOT NULL DEFAULT 0,
-    protein_g REAL NOT NULL DEFAULT 0,
-    carbs_g REAL NOT NULL DEFAULT 0,
-    fat_g REAL NOT NULL DEFAULT 0,
-    logged_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS health_logs (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    date_iso TEXT NOT NULL,
-    steps INTEGER NOT NULL DEFAULT 0,
-    active_calories INTEGER NOT NULL DEFAULT 0,
-    sleep_minutes INTEGER NOT NULL DEFAULT 0,
-    water_ml INTEGER NOT NULL DEFAULT 0,
-    resting_hr INTEGER,
-    updated_at TEXT NOT NULL
-  );`,
   `CREATE TABLE IF NOT EXISTS body_measurements (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -243,62 +196,6 @@ const DDL_STATEMENTS = [
     value REAL NOT NULL,
     unit TEXT NOT NULL,
     recorded_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS friendships (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    friend_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS friend_requests (
-    id TEXT PRIMARY KEY,
-    sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    receiver_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    status TEXT NOT NULL DEFAULT 'pending',
-    created_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS post_reactions (
-    id TEXT PRIMARY KEY,
-    post_id TEXT NOT NULL REFERENCES workout_posts(id) ON DELETE CASCADE,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    reaction_key TEXT NOT NULL,
-    created_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS post_comments (
-    id TEXT PRIMARY KEY,
-    post_id TEXT NOT NULL REFERENCES workout_posts(id) ON DELETE CASCADE,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    parent_comment_id TEXT,
-    body TEXT NOT NULL,
-    likes_count INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS notification_settings (
-    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    reminder INTEGER NOT NULL DEFAULT 1,
-    progress INTEGER NOT NULL DEFAULT 1,
-    feed INTEGER NOT NULL DEFAULT 1,
-    comments INTEGER NOT NULL DEFAULT 1,
-    reactions INTEGER NOT NULL DEFAULT 1,
-    friends INTEGER NOT NULL DEFAULT 1,
-    slacking INTEGER NOT NULL DEFAULT 1,
-    preset_download INTEGER NOT NULL DEFAULT 1,
-    rank_challenge INTEGER NOT NULL DEFAULT 1,
-    announcement INTEGER NOT NULL DEFAULT 1,
-    reminder_weekdays_json TEXT NOT NULL DEFAULT '[1,3,5]',
-    reminder_time TEXT NOT NULL DEFAULT '18:00',
-    updated_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS notifications (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    actor_id TEXT,
-    type TEXT NOT NULL,
-    title TEXT NOT NULL,
-    body TEXT NOT NULL,
-    payload_json TEXT NOT NULL DEFAULT '{}',
-    read_at TEXT,
-    created_at TEXT NOT NULL
   );`,
   `CREATE TABLE IF NOT EXISTS workout_plans (
     id TEXT PRIMARY KEY,
@@ -311,15 +208,6 @@ const DDL_STATEMENTS = [
     is_active INTEGER NOT NULL DEFAULT 0,
     split_json TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS schedule_rules (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    weekday INTEGER NOT NULL,
-    preset_id TEXT REFERENCES presets(id) ON DELETE SET NULL,
-    title TEXT NOT NULL,
-    is_rest_day INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL
   );`,
   `CREATE TABLE IF NOT EXISTS workout_environments (
     id TEXT PRIMARY KEY,
@@ -343,73 +231,6 @@ const DDL_STATEMENTS = [
     unit TEXT NOT NULL DEFAULT 'kg',
     target_date TEXT,
     completed_at TEXT,
-    created_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS quests (
-    id TEXT PRIMARY KEY,
-    category TEXT NOT NULL,
-    title TEXT NOT NULL,
-    description TEXT NOT NULL,
-    target_count INTEGER NOT NULL DEFAULT 1,
-    reward_xp INTEGER NOT NULL DEFAULT 150,
-    reward_credits INTEGER NOT NULL DEFAULT 50,
-    metric_key TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS user_quests (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    quest_id TEXT NOT NULL REFERENCES quests(id) ON DELETE CASCADE,
-    progress INTEGER NOT NULL DEFAULT 0,
-    period_key TEXT NOT NULL DEFAULT 'legacy',
-    claimed_at TEXT,
-    updated_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS medals (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    description TEXT NOT NULL,
-    icon TEXT NOT NULL,
-    tier_color TEXT NOT NULL DEFAULT '#59B9F9',
-    target_value INTEGER NOT NULL DEFAULT 1,
-    metric_key TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS user_medals (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    medal_id TEXT NOT NULL REFERENCES medals(id) ON DELETE CASCADE,
-    progress INTEGER NOT NULL DEFAULT 0,
-    unlocked_at TEXT
-  );`,
-  `CREATE TABLE IF NOT EXISTS shop_items (
-    id TEXT PRIMARY KEY,
-    category TEXT NOT NULL,
-    name TEXT NOT NULL,
-    description TEXT NOT NULL,
-    rarity TEXT NOT NULL DEFAULT 'rare',
-    cost_credits INTEGER NOT NULL DEFAULT 150,
-    preview_value TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS user_inventory (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    item_id TEXT NOT NULL REFERENCES shop_items(id) ON DELETE CASCADE,
-    purchased_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS food_bundles (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    items_json TEXT NOT NULL DEFAULT '[]',
-    total_calories REAL NOT NULL DEFAULT 0,
-    total_protein_g REAL NOT NULL DEFAULT 0,
-    total_carbs_g REAL NOT NULL DEFAULT 0,
-    total_fat_g REAL NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS blocked_users (
-    id TEXT PRIMARY KEY,
-    blocker_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    blocked_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TEXT NOT NULL
   );`,
   `CREATE TABLE IF NOT EXISTS metric_observations (
@@ -463,82 +284,9 @@ const DDL_STATEMENTS = [
     undone_at TEXT,
     created_at TEXT NOT NULL
   );`,
-  `CREATE TABLE IF NOT EXISTS wearable_snapshots (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    date_iso TEXT NOT NULL,
-    source TEXT NOT NULL DEFAULT 'apple_watch',
-    hrv_rmssd_ms REAL,
-    resting_heart_rate_bpm REAL,
-    total_sleep_minutes INTEGER,
-    sleep_efficiency_percent REAL,
-    wrist_temp_deviation_c REAL,
-    respiratory_rate_bpm REAL,
-    cardio_load_trimp REAL,
-    vo2_max REAL,
-    gps_run_5k_minutes REAL,
-    updated_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS custom_exercise_ontology (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    exercise_id TEXT,
-    definition_json TEXT NOT NULL,
-    created_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS comment_likes (
-    id TEXT PRIMARY KEY,
-    comment_id TEXT NOT NULL REFERENCES post_comments(id) ON DELETE CASCADE,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at TEXT NOT NULL,
-    UNIQUE(comment_id, user_id)
-  );`,
-  `CREATE TABLE IF NOT EXISTS daily_vault_claims (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    date_iso TEXT NOT NULL,
-    reward_credits INTEGER NOT NULL DEFAULT 50,
-    reward_xp INTEGER NOT NULL DEFAULT 50,
-    claimed_at TEXT NOT NULL,
-    UNIQUE(user_id, date_iso)
-  );`,
-  `CREATE TABLE IF NOT EXISTS feature_requests (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    title TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'open',
-    votes_count INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS feature_request_votes (
-    id TEXT PRIMARY KEY,
-    request_id TEXT NOT NULL REFERENCES feature_requests(id) ON DELETE CASCADE,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at TEXT NOT NULL,
-    UNIQUE(request_id, user_id)
-  );`,
   `CREATE TABLE IF NOT EXISTS schema_migrations (
     version TEXT PRIMARY KEY,
     applied_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS public_duels (
-    id TEXT PRIMARY KEY,
-    code TEXT NOT NULL UNIQUE,
-    creator_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    metric_id TEXT NOT NULL,
-    title TEXT NOT NULL,
-    creator_baseline_value REAL NOT NULL,
-    creator_current_value REAL NOT NULL,
-    unit TEXT NOT NULL DEFAULT 'reps',
-    shared_fields_json TEXT NOT NULL DEFAULT '{"showName":true,"showBaseline":true,"showDelta":true}',
-    challenger_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-    challenger_display_name TEXT,
-    challenger_baseline_value REAL,
-    challenger_current_value REAL,
-    revoked_at TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
   );`,
   `CREATE TABLE IF NOT EXISTS app_funnel_events (
     id TEXT PRIMARY KEY,
@@ -557,6 +305,22 @@ const DDL_STATEMENTS = [
     status TEXT NOT NULL,
     details_json TEXT NOT NULL DEFAULT '{}',
     ran_at TEXT NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+    bucket_key TEXT PRIMARY KEY,
+    count INTEGER NOT NULL DEFAULT 1,
+    window_reset_at_ms INTEGER NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS prospective_goal_forecasts (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    metric TEXT NOT NULL,
+    model_version TEXT NOT NULL,
+    issued_at TEXT NOT NULL,
+    issued_probability REAL NOT NULL,
+    baseline_probability REAL NOT NULL,
+    reached INTEGER,
+    created_at TEXT NOT NULL
   );`,
 ];
 
@@ -577,7 +341,6 @@ const MIGRATION_002_COLUMNS = [
   `ALTER TABLE metric_observations ADD COLUMN post_id TEXT;`,
   `ALTER TABLE metric_observations ADD COLUMN local_date TEXT;`,
   `ALTER TABLE metric_observations ADD COLUMN entry_kind TEXT NOT NULL DEFAULT 'test';`,
-  `ALTER TABLE user_quests ADD COLUMN period_key TEXT NOT NULL DEFAULT 'legacy';`,
 ];
 
 const MIGRATION_003_INDEXES = [
@@ -587,22 +350,35 @@ const MIGRATION_003_INDEXES = [
   `CREATE INDEX IF NOT EXISTS idx_workout_exercise_logs_post ON workout_exercise_logs(post_id);`,
   `CREATE INDEX IF NOT EXISTS idx_workout_sets_log ON workout_sets(exercise_log_id);`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_exercise_ranks_user_ex ON exercise_ranks(user_id, exercise_id);`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS idx_user_quests_period ON user_quests(user_id, quest_id, period_key);`,
   `CREATE INDEX IF NOT EXISTS idx_metric_obs_user_seq ON metric_observations(user_id, sequence);`,
   `CREATE INDEX IF NOT EXISTS idx_metric_obs_post ON metric_observations(post_id);`,
   `CREATE INDEX IF NOT EXISTS idx_ledger_user_seq ON training_ledger_events(user_id, sequence);`,
-  `CREATE INDEX IF NOT EXISTS idx_post_reactions_post ON post_reactions(post_id);`,
-  `CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id);`,
-  `CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC);`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS idx_public_duels_code ON public_duels(code);`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_funnel_events_event_id ON app_funnel_events(event_id);`,
   `CREATE INDEX IF NOT EXISTS idx_funnel_events_anon_step ON app_funnel_events(anon_id, step, local_date);`,
-  `CREATE INDEX IF NOT EXISTS idx_friendships_user ON friendships(user_id);`,
-  `CREATE INDEX IF NOT EXISTS idx_blocked_users_blocker ON blocked_users(blocker_id);`,
-  `CREATE INDEX IF NOT EXISTS idx_blocked_users_blocked ON blocked_users(blocked_id);`,
 ];
 
-export const LATEST_SCHEMA_VERSION = '003_indexes_and_uniques';
+const MIGRATION_004_SECURITY_AND_CLEANUP = [
+  `CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+    bucket_key TEXT PRIMARY KEY,
+    count INTEGER NOT NULL DEFAULT 1,
+    window_reset_at_ms INTEGER NOT NULL
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_rate_limit_reset ON rate_limit_buckets(window_reset_at_ms);`,
+  `CREATE TABLE IF NOT EXISTS prospective_goal_forecasts (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    metric TEXT NOT NULL,
+    model_version TEXT NOT NULL,
+    issued_at TEXT NOT NULL,
+    issued_probability REAL NOT NULL,
+    baseline_probability REAL NOT NULL,
+    reached INTEGER,
+    created_at TEXT NOT NULL
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_forecasts_issued ON prospective_goal_forecasts(issued_at DESC);`,
+];
+
+export const LATEST_SCHEMA_VERSION = '004_security_and_cleanup';
 
 function isExpectedDuplicateColumnError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error ?? '');
@@ -610,7 +386,6 @@ function isExpectedDuplicateColumnError(error: unknown): boolean {
 }
 
 export async function runMigrations(client: Client): Promise<void> {
-  // Always enforce FK cascades on every connection.
   await client.execute(`PRAGMA foreign_keys = ON;`);
   await client.execute(
     `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL);`
@@ -646,16 +421,12 @@ export async function runMigrations(client: Client): Promise<void> {
   }
 
   if (!applied.has('003_indexes_and_uniques')) {
-    // Deduplicate pre-existing legacy rows only if needed before adding unique indexes
     try {
       await client.execute(
         `DELETE FROM exercise_ranks WHERE id NOT IN (SELECT MAX(id) FROM exercise_ranks GROUP BY user_id, exercise_id);`
       );
-      await client.execute(
-        `DELETE FROM user_quests WHERE id NOT IN (SELECT MAX(id) FROM user_quests GROUP BY user_id, quest_id, period_key);`
-      );
     } catch {
-      // Tables may be empty or already clean
+      // Table may be empty or already clean
     }
     await client.batch(
       MIGRATION_003_INDEXES.map((sql) => ({ sql, args: [] })),
@@ -664,6 +435,22 @@ export async function runMigrations(client: Client): Promise<void> {
     await client.execute({
       sql: `INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?);`,
       args: ['003_indexes_and_uniques', now],
+    });
+  }
+
+  if (!applied.has('004_security_and_cleanup')) {
+    try {
+      await client.execute(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user';`);
+    } catch (err) {
+      if (!isExpectedDuplicateColumnError(err)) throw err;
+    }
+    await client.batch(
+      MIGRATION_004_SECURITY_AND_CLEANUP.map((sql) => ({ sql, args: [] })),
+      'write'
+    );
+    await client.execute({
+      sql: `INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?);`,
+      args: ['004_security_and_cleanup', now],
     });
   }
 }
@@ -677,7 +464,6 @@ export async function createDatabase(dbUrl?: string, authToken?: string): Promis
     dbUrl ??
     process.env.TOP1_MOBILE_DATABASE_URL ??
     process.env.TURSO_DATABASE_URL ??
-    process.env.LIFTOFF_DATABASE_URL ??
     process.env.DATABASE_URL ??
     `file:${defaultFile}`;
   const token =
@@ -692,7 +478,6 @@ export async function createDatabase(dbUrl?: string, authToken?: string): Promis
 
   const client = createClient(token ? { url, authToken: token } : { url });
 
-  // Fast path check only verifies schema_migrations + ALWAYS sets PRAGMA foreign_keys = ON.
   await client.execute(`PRAGMA foreign_keys = ON;`);
   let upToDate = false;
   if (!url.startsWith('file:') && url !== ':memory:') {
@@ -724,15 +509,6 @@ interface DbMeta {
 
 const DB_META = new WeakMap<AppDatabase, DbMeta>();
 
-/**
- * Transaction wrapper safe across remote Turso, local file SQLite, AND `:memory:`.
- *
- * `@libsql/client`'s `Sqlite3Client.transaction()` sets `this.#db = null`, which
- * destroys an in-memory SQLite database on the very first transaction. For `:memory:`
- * we serialize onto a per-DB mutex and execute BEGIN/COMMIT/ROLLBACK directly on the
- * live connection. On `file:` databases we re-apply `PRAGMA foreign_keys = ON` after
- * the transaction so the newly opened connection keeps FK cascades active.
- */
 export async function withTransaction<T>(
   db: AppDatabase,
   fn: (tx: AppDatabase) => Promise<T>

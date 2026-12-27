@@ -10,11 +10,9 @@ import {
   RANKED_MUSCLE_GROUPS,
   ratingToRank,
   type RankingSex,
-} from '@apexlift/shared';
-import { exerciseRanks, exercises, friendships, rankHistory, users, workoutPosts } from '../db/schema.js';
+} from '@top1/shared';
+import { exerciseRanks, exercises, rankHistory, users, workoutPosts } from '../db/schema.js';
 import {
-  getBlockedUserIds,
-  isBlockedBetween,
   PUBLIC_USER_SELECT,
   safeJsonParse,
 } from '../lib/accessControl.js';
@@ -135,20 +133,12 @@ export const rankRouter = router({
     .query(async ({ ctx, input }) => {
       const targetUserId = input?.userId ?? ctx.user.id;
       if (targetUserId !== ctx.user.id) {
-        if (await isBlockedBetween(ctx.db, ctx.user.id, targetUserId)) {
-          throw new TRPCError({ code: 'NOT_FOUND', message: 'User not found' });
-        }
         const [target] = await ctx.db
           .select({ isPublicLeaderboard: users.isPublicLeaderboard })
           .from(users)
           .where(eq(users.id, targetUserId))
           .limit(1);
-        const [fr] = await ctx.db
-          .select({ id: friendships.id })
-          .from(friendships)
-          .where(and(eq(friendships.userId, ctx.user.id), eq(friendships.friendId, targetUserId)))
-          .limit(1);
-        if (!target || (!target.isPublicLeaderboard && !fr)) {
+        if (!target || !target.isPublicLeaderboard) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'Muscle rank map is private.' });
         }
       }
@@ -234,7 +224,6 @@ export const rankRouter = router({
     const nowDate = new Date();
     const tz = normalizeTimeZone(ctx.user.timeZone);
     const weekKey = localIsoWeekKey(nowDate, tz);
-    const blockedSet = await getBlockedUserIds(ctx.db, ctx.user.id);
     const allUsers = await ctx.db.select(PUBLIC_USER_SELECT).from(users);
     const lookbackIso = new Date(nowDate.getTime() - 10 * 24 * 3600 * 1000).toISOString();
     const recentPosts = await ctx.db
@@ -266,7 +255,6 @@ export const rankRouter = router({
     const ranked = allUsers
       .filter(
         (u) =>
-          !blockedSet.has(u.id) &&
           (u.id === ctx.user.id || u.isPublicLeaderboard) &&
           tierForUser(u.peakAverageRating) === tierIdx
       )

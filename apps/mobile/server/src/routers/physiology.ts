@@ -5,7 +5,7 @@ import {
   EXERCISE_CATALOG,
   findBiomechanicalSubstitutes,
 } from '@top1/engine';
-import { buildSvgMuscleMapFromPhysiology } from '@apexlift/shared';
+import { buildSvgMuscleMapFromPhysiology } from '@top1/shared';
 import { loadUserTop1Context } from '../lib/top1Context.js';
 import { protectedProcedure, router } from '../trpc.js';
 

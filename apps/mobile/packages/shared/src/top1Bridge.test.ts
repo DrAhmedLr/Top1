@@ -8,7 +8,7 @@ import {
   topPercentToBadge,
 } from './index';
 
-describe('@apexlift/shared top1Bridge', () => {
+describe('@top1/shared top1Bridge', () => {
   it('maps TOP1% percentiles to sculpted badge tiers deterministically', () => {
     expect(topPercentToBadge(0.08).badgeTier).toBe('Olympian');
     expect(topPercentToBadge(0.4).badgeTier).toBe('Titan');
@@ -106,7 +106,7 @@ describe('@apexlift/shared top1Bridge', () => {
     ).toBeNull();
   });
 
-  it('converts a Liftoff workout post into a canonical Top1.Fit TrainingEvent', () => {
+  it('converts a workout post into a canonical Top1.Fit TrainingEvent', () => {
     const ev = buildTop1WorkoutEventFromPost({
       postId: 'pst_1',
       sequence: 1,

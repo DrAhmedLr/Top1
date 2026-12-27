@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Animated, View } from 'react-native';
-import { challengeProgress } from '@top1/engine';
+import { challengeProgress } from '@top1/engine/client';
 import { useLocale } from '../../i18n/LocaleProvider';
 import { useBumpSpring } from '../../theme/animations';
 import { useTheme } from '../../theme/ThemeProvider';

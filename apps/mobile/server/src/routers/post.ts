@@ -1,11 +1,8 @@
 import { TRPCError } from '@trpc/server';
-import { and, desc, eq, inArray, lt, notInArray, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, or } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   exercises,
-  friendships,
-  postComments,
-  postReactions,
   trainingLedgerEvents,
   users,
   workoutExerciseLogs,
@@ -14,7 +11,6 @@ import {
 } from '../db/schema.js';
 import {
   assertCanViewPost,
-  getBlockedUserIds,
   PUBLIC_USER_SELECT,
   safeJsonParse,
 } from '../lib/accessControl.js';
@@ -79,18 +75,15 @@ async function hydratePosts(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: any,
   viewerId: string,
-  posts: Array<typeof workoutPosts.$inferSelect>,
-  blockedSet: Set<string>
+  posts: Array<typeof workoutPosts.$inferSelect>
 ) {
   if (posts.length === 0) return [];
   const postIds = posts.map((p) => p.id);
   const userIds = Array.from(new Set(posts.map((p) => p.userId)));
 
-  const [authorRows, allLogs, allReactions, allComments] = await Promise.all([
+  const [authorRows, allLogs] = await Promise.all([
     db.select(PUBLIC_USER_SELECT).from(users).where(inArray(users.id, userIds)),
     db.select().from(workoutExerciseLogs).where(inArray(workoutExerciseLogs.postId, postIds)),
-    db.select().from(postReactions).where(inArray(postReactions.postId, postIds)),
-    db.select().from(postComments).where(inArray(postComments.postId, postIds)),
   ]);
 
   const logIds: string[] = allLogs.map((l: typeof workoutExerciseLogs.$inferSelect) => l.id);
@@ -126,34 +119,9 @@ async function hydratePosts(
     setsByLog.set(s.exerciseLogId, arr);
   }
 
-  const reactionsByPost = new Map<string, Array<typeof postReactions.$inferSelect>>();
-  for (const r of allReactions) {
-    if (blockedSet.has(r.userId)) continue;
-    const arr = reactionsByPost.get(r.postId) ?? [];
-    arr.push(r);
-    reactionsByPost.set(r.postId, arr);
-  }
-
-  const commentsByPost = new Map<string, Array<typeof postComments.$inferSelect>>();
-  for (const c of allComments) {
-    if (blockedSet.has(c.userId)) continue;
-    const arr = commentsByPost.get(c.postId) ?? [];
-    arr.push(c);
-    commentsByPost.set(c.postId, arr);
-  }
-
   return posts.map((p) => {
     const author = authorMap.get(p.userId);
     const logs = (logsByPost.get(p.id) ?? []).sort((a, b) => a.sortOrder - b.sortOrder);
-    const reactions = reactionsByPost.get(p.id) ?? [];
-    const comments = commentsByPost.get(p.id) ?? [];
-
-    const reactionCounts: Record<string, number> = {};
-    let myReaction: string | null = null;
-    for (const r of reactions) {
-      reactionCounts[r.reactionKey] = (reactionCounts[r.reactionKey] ?? 0) + 1;
-      if (r.userId === viewerId) myReaction = r.reactionKey;
-    }
 
     const exercisesSummary = logs.map((l) => ({
       id: l.id,
@@ -186,10 +154,6 @@ async function hydratePosts(
           }
         : null,
       exercises: exercisesSummary,
-      reactionCounts,
-      totalReactions: reactions.length,
-      myReaction,
-      commentCount: comments.length,
     };
   });
 }
@@ -250,8 +214,7 @@ export const postRouter = router({
         .orderBy(desc(workoutPosts.completedAt), desc(workoutPosts.id))
         .limit(limit);
 
-      const blockedSet = await getBlockedUserIds(ctx.db, ctx.user.id);
-      return hydratePosts(ctx.db, ctx.user.id, posts, blockedSet);
+      return hydratePosts(ctx.db, ctx.user.id, posts);
     }),
 
   feed: protectedProcedure
@@ -268,54 +231,15 @@ export const postRouter = router({
       const scope = input?.scope ?? 'all';
       const limit = input?.limit ?? 20;
 
-      const blockedSet = await getBlockedUserIds(ctx.db, ctx.user.id);
-      const blockedIds = Array.from(blockedSet);
-
-      const friendRows = await ctx.db
-        .select()
-        .from(friendships)
-        .where(eq(friendships.userId, ctx.user.id));
-      const friendIds = Array.from(
-        new Set(friendRows.map((f) => f.friendId).filter((id) => !blockedSet.has(id)))
-      );
-
-      // Push ALL owner/visibility/blocked predicates directly into SQL BEFORE LIMIT
       const conds = [];
-      if (scope === 'mine') {
+      if (scope === 'mine' || scope === 'friends') {
         conds.push(eq(workoutPosts.userId, ctx.user.id));
-      } else if (scope === 'friends') {
-        const allowed =
-          friendIds.length > 0
-            ? or(
-                eq(workoutPosts.userId, ctx.user.id),
-                and(
-                  inArray(workoutPosts.userId, friendIds),
-                  or(
-                    eq(workoutPosts.visibility, 'public'),
-                    eq(workoutPosts.visibility, 'friends')
-                  )
-                )
-              )
-            : eq(workoutPosts.userId, ctx.user.id);
-        if (allowed) conds.push(allowed);
       } else {
-        const visParts = [
+        const combined = or(
           eq(workoutPosts.userId, ctx.user.id),
-          eq(workoutPosts.visibility, 'public'),
-        ];
-        if (friendIds.length > 0) {
-          const friendsCond = and(
-            inArray(workoutPosts.userId, friendIds),
-            eq(workoutPosts.visibility, 'friends')
-          );
-          if (friendsCond) visParts.push(friendsCond);
-        }
-        const combined = or(...visParts);
+          eq(workoutPosts.visibility, 'public')
+        );
         if (combined) conds.push(combined);
-      }
-
-      if (scope !== 'mine' && blockedIds.length > 0) {
-        conds.push(notInArray(workoutPosts.userId, blockedIds));
       }
 
       if (input?.cursor) {
@@ -336,7 +260,7 @@ export const postRouter = router({
         .orderBy(desc(workoutPosts.completedAt), desc(workoutPosts.id))
         .limit(limit);
 
-      return hydratePosts(ctx.db, ctx.user.id, posts, blockedSet);
+      return hydratePosts(ctx.db, ctx.user.id, posts);
     }),
 
   getById: protectedProcedure
@@ -349,7 +273,7 @@ export const postRouter = router({
         .limit(1);
       if (!p) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workout post not found' });
 
-      await assertCanViewPost(ctx.db, ctx.user.id, p);
+      assertCanViewPost(ctx.user.id, p);
 
       const [author] = await ctx.db
         .select(PUBLIC_USER_SELECT)

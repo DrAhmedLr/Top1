@@ -1,16 +1,10 @@
 import type { Metadata } from 'next';
 import './globals.css';
-import './glass.css';
-import './personal.css';
-import './focus.css';
-import './training-shell.css';
 import LocaleProvider from '@/components/providers/LocaleProvider';
-import {getTranslations} from '@/lib/localeServer';
-import {localeDirection} from '@/lib/i18n';
-import InteractionProvider from '@/components/providers/InteractionProvider';
-import AuthProvider from '@/components/providers/AuthProvider';
-import UsageAnalyticsProvider from '@/components/providers/UsageAnalyticsProvider';
-export const dynamic='force-dynamic';
+import { getTranslations } from '@/lib/localeServer';
+import { localeDirection } from '@/lib/i18n';
+
+export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'TOP1 · Upgrade Your Top %',
   description: 'Measure your exact Top %, map your muscles, and get your highest-probability upgrade protocol.',
@@ -33,4 +27,16 @@ export const metadata: Metadata = {
   },
   twitter: { card: 'summary_large_image', images: ['/api/og'] },
 };
-export default async function RootLayout({ children }: { children: React.ReactNode }) { const {locale,preference}=await getTranslations(); return <html lang={locale} dir={localeDirection(locale)}><body><LocaleProvider initialLocale={locale} initialPreference={preference}><InteractionProvider><AuthProvider><UsageAnalyticsProvider>{children}</UsageAnalyticsProvider></AuthProvider></InteractionProvider></LocaleProvider></body></html>; }
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const { locale, preference } = await getTranslations();
+  return (
+    <html lang={locale} dir={localeDirection(locale)}>
+      <body>
+        <LocaleProvider initialLocale={locale} initialPreference={preference}>
+          {children}
+        </LocaleProvider>
+      </body>
+    </html>
+  );
+}

@@ -1,5 +1,5 @@
 {
-  "name": "@apexlift/server",
+  "name": "@top1/server",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -11,10 +11,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@apexlift/shared": "*",
+    "@top1/shared": "*",
     "@top1/engine": "*",
     "@libsql/client": "^0.15.15",
-    "@trpc/server": "^11.0.0",
+    "@trpc/server": "11.0.0",
     "drizzle-orm": "^0.41.0",
     "superjson": "^2.2.2",
     "zod": "^3.24.2"

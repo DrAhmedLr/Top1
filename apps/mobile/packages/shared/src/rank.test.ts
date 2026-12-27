@@ -15,7 +15,7 @@ import {
   xpToLevel,
 } from './index';
 
-describe('@apexlift/shared rank & unit math', () => {
+describe('@top1/shared rank & unit math', () => {
   it('maps SR boundaries accurately across tiers and divisions', () => {
     expect(ratingToRank(0).tier).toBe('Unranked');
     expect(ratingToRank(1).label).toBe('Wood I');

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Modal, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import type { RankTier } from '@apexlift/shared';
+import type { RankTier } from '@top1/shared/client';
 import { AppButton, AppText, PercentageBadge } from '../ui';
 import { USE_NATIVE_DRIVER } from '../../theme/animations';
 import { useTheme } from '../../theme/ThemeProvider';

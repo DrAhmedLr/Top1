@@ -10,7 +10,7 @@ export function contentSecurityPolicy(nonce: string, development = false) {
     `style-src 'self' 'unsafe-inline'`,
     `img-src 'self' data: blob: https:`,
     `font-src 'self' data:`,
-    `connect-src 'self' https://*.supabase.co${development ? ' ws:' : ''}`,
+    `connect-src 'self'${development ? ' ws:' : ''}`,
     `object-src 'none'`,
     `base-uri 'self'`,
     `form-action 'self'`,
@@ -22,12 +22,12 @@ export function appShellContentSecurityPolicy(nonce: string) {
   assertNonce(nonce);
   return [
     `default-src 'self'`,
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
     `style-src 'self' 'unsafe-inline'`,
     `img-src 'self' data: blob: https:`,
     `media-src 'self' data: blob:`,
     `font-src 'self' data:`,
-    `connect-src 'self' https://*.supabase.co data: blob:`,
+    `connect-src 'self' data: blob:`,
     `worker-src 'self' blob:`,
     `object-src 'none'`,
     `base-uri 'self'`,

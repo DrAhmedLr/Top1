@@ -1,227 +1,31 @@
 import {
   ALL_MUSCLES,
   epley,
-  performanceTier,
   weightedPullupRatio,
   type DetailedEquipmentId,
   type MuscleId,
   type MuscleState,
   type MuscleTier,
-  type PerformanceArea,
-  type PillarId,
-  type RecoveryBand,
   type TrainingEvent,
-  type VolumeZone,
   type Workout,
 } from '@top1/engine';
-import { RANKED_MUSCLE_GROUPS, type RankedMuscleGroup, type RankTier } from '../constants';
+import { RANKED_MUSCLE_GROUPS, type RankedMuscleGroup } from '../constants';
+import {
+  muscleTierToDisplayName,
+  muscleTierToRankTier,
+  type UnifiedSvgMuscleState,
+} from './visuals';
+
+export * from './visuals';
 
 /**
- * Unified TOP1% Fusion Badge & Tier Display Mapping.
- * Preserves Liftoff's sculpted badge assets and metallic gradients while using
- * Top1.Fit's authentic percentile & muscle capability tiers as the ground truth.
+ * Server/engine TOP1% Bridge helpers: physiology conversion, benchmark detection,
+ * and workout-to-TrainingEvent mapping.
  */
-export interface Top1BadgeVisual {
-  badgeTier: RankTier;
-  division: 0 | 1 | 2 | 3;
-  tierName: string;
-  topLabel: string;
-  muscleTier: MuscleTier;
-  accentColor: string;
-}
-
-export const TOP1_MUSCLE_TIER_DISPLAY: Record<
-  MuscleTier,
-  { badgeTier: RankTier; label: string; color: string }
-> = {
-  unmeasured: { badgeTier: 'Unranked', label: 'Unmeasured', color: '#7EA1CA' },
-  foundation: { badgeTier: 'Rookie', label: 'Foundation', color: '#D88A3D' },
-  bronze: { badgeTier: 'Novice', label: 'Bronze', color: '#E08E55' },
-  silver: { badgeTier: 'Enthusiast', label: 'Silver', color: '#C2CFD2' },
-  gold: { badgeTier: 'Intermediate', label: 'Gold', color: '#F2BC1B' },
-  platinum: { badgeTier: 'Veteran', label: 'Platinum', color: '#54DED6' },
-  diamond: { badgeTier: 'Elite', label: 'Diamond', color: '#7D7DFF' },
-  top1: { badgeTier: 'Olympian', label: 'TOP 1%', color: '#00BEFF' },
-};
-
-export const TOP1_RECOVERY_COLORS: Record<RecoveryBand, [string, string]> = {
-  fresh: ['#16A34A', '#4ADE80'],
-  ready: ['#0284C7', '#38BDF8'],
-  recovering: ['#D97706', '#FBBF24'],
-  fatigued: ['#DC2626', '#F87171'],
-};
-
-export const TOP1_VOLUME_COLORS: Record<VolumeZone, [string, string]> = {
-  under_mev: ['#475569', '#94A3B8'],
-  optimal_mav: ['#15803D', '#34D399'],
-  near_mrv: ['#CA8A04', '#FACC15'],
-  over_mrv: ['#B91C1C', '#F87171'],
-};
-
-export const PERFORMANCE_AREA_META: Record<
-  PerformanceArea,
-  { label: [string, string, string]; color: string; icon: string }
-> = {
-  push: { label: ['Push', 'Poussée', 'الدفع'], color: '#F97316', icon: 'barbell-outline' },
-  pull: { label: ['Pull', 'Tirage', 'السحب'], color: '#38BDF8', icon: 'fitness-outline' },
-  lower: { label: ['Lower', 'Bas du corps', 'الجزء السفلي'], color: '#A855F7', icon: 'walk-outline' },
-  running: { label: ['Running', 'Course', 'الجري'], color: '#22C55E', icon: 'flash-outline' },
-};
-
-export const PILLAR_META: Record<
-  PillarId,
-  { label: [string, string, string]; color: string; icon: string }
-> = {
-  bodymarkers: {
-    label: ['BodyMarkers', 'Marqueurs corporels', 'مؤشرات الجسم'],
-    color: '#60A5FA',
-    icon: 'pulse-outline',
-  },
-  strength: {
-    label: ['Strength & Fitness', 'Force & condition', 'القوة واللياقة'],
-    color: '#EF4444',
-    icon: 'barbell-outline',
-  },
-  recovery: {
-    label: ['Recovery', 'Récupération', 'التعافي'],
-    color: '#34D399',
-    icon: 'moon-outline',
-  },
-};
-
-export function muscleTierToRankTier(tier: MuscleTier): RankTier {
-  return TOP1_MUSCLE_TIER_DISPLAY[tier]?.badgeTier ?? 'Unranked';
-}
-
-export function muscleTierToDisplayName(tier: MuscleTier): string {
-  return TOP1_MUSCLE_TIER_DISPLAY[tier]?.label ?? 'Unmeasured';
-}
-
-/**
- * Map a Top1.Fit percentile (0.01..100, lower is better) to Liftoff's sculpted RankBadge visual
- * plus clean TOP1% tier display labels.
- */
-export function topPercentToBadge(percent: number | null | undefined): Top1BadgeVisual {
-  if (percent == null || !Number.isFinite(percent) || percent <= 0) {
-    return {
-      badgeTier: 'Unranked',
-      division: 0,
-      tierName: 'Unmeasured',
-      topLabel: 'Unranked',
-      muscleTier: 'unmeasured',
-      accentColor: '#7EA1CA',
-    };
-  }
-
-  const clamped = Math.max(0.01, Math.min(100, percent));
-  const tierStr = performanceTier(clamped);
-  const topLabel = clamped > 65 ? 'Top 65%+' : `Top ${tierStr}`;
-
-  if (clamped <= 0.1) {
-    return {
-      badgeTier: 'Olympian',
-      division: 1,
-      tierName: 'TOP 0.1% APEX',
-      topLabel,
-      muscleTier: 'top1',
-      accentColor: '#00BEFF',
-    };
-  }
-  if (clamped <= 0.5) {
-    return {
-      badgeTier: 'Titan',
-      division: clamped <= 0.25 ? 3 : 1,
-      tierName: 'TOP 0.5% TITAN',
-      topLabel,
-      muscleTier: 'top1',
-      accentColor: '#FF3B30',
-    };
-  }
-  if (clamped <= 1.0) {
-    return {
-      badgeTier: 'Champion',
-      division: clamped <= 0.75 ? 3 : 1,
-      tierName: 'TOP 1%',
-      topLabel,
-      muscleTier: 'top1',
-      accentColor: '#D075E8',
-    };
-  }
-  if (clamped <= 2.5) {
-    return {
-      badgeTier: 'Elite',
-      division: clamped <= 1.5 ? 3 : clamped <= 2 ? 2 : 1,
-      tierName: 'Diamond',
-      topLabel,
-      muscleTier: 'diamond',
-      accentColor: '#7D7DFF',
-    };
-  }
-  if (clamped <= 5.0) {
-    return {
-      badgeTier: 'Veteran',
-      division: clamped <= 3.2 ? 3 : clamped <= 4.1 ? 2 : 1,
-      tierName: 'Platinum',
-      topLabel,
-      muscleTier: 'platinum',
-      accentColor: '#54DED6',
-    };
-  }
-  if (clamped <= 10.0) {
-    return {
-      badgeTier: 'Intermediate',
-      division: clamped <= 6.5 ? 3 : clamped <= 8.2 ? 2 : 1,
-      tierName: 'Gold',
-      topLabel,
-      muscleTier: 'gold',
-      accentColor: '#F2BC1B',
-    };
-  }
-  if (clamped <= 25.0) {
-    return {
-      badgeTier: 'Enthusiast',
-      division: clamped <= 15 ? 3 : clamped <= 20 ? 2 : 1,
-      tierName: 'Silver',
-      topLabel,
-      muscleTier: 'silver',
-      accentColor: '#C2CFD2',
-    };
-  }
-  if (clamped <= 50.0) {
-    return {
-      badgeTier: 'Novice',
-      division: clamped <= 32 ? 3 : clamped <= 41 ? 2 : 1,
-      tierName: 'Bronze',
-      topLabel,
-      muscleTier: 'bronze',
-      accentColor: '#E08E55',
-    };
-  }
-  return {
-    badgeTier: 'Rookie',
-    division: clamped <= 60 ? 3 : clamped <= 75 ? 2 : 1,
-    tierName: 'Foundation',
-    topLabel,
-    muscleTier: 'foundation',
-    accentColor: '#D88A3D',
-  };
-}
-
-/**
- * Convert TOP1% percentile (0.01..100) into an equivalent monotonic rating (0..1200)
- * for smooth compatibility with Liftoff progress bars & legacy sorting fields.
- */
-export function topPercentToRating(percent: number | null | undefined): number {
-  if (percent == null || !Number.isFinite(percent) || percent <= 0) return 0;
-  const clamped = Math.max(0.01, Math.min(100, percent));
-  // log10(100/p) ranges from 0 (100%) -> 2 (Top 1%) -> 4 (Top 0.01%)
-  const logPts = Math.log10(100 / clamped);
-  return Math.round(Math.min(1200, Math.max(50, 120 + logPts * 390)));
-}
 
 /**
  * Bidirectional mapping between Top1.Fit's 19 anatomical MuscleIds
- * and Liftoff's 20 SVG RankedMuscleGroups.
+ * and the 20 SVG RankedMuscleGroups.
  */
 export const SVG_GROUP_TO_MUSCLE_IDS: Record<RankedMuscleGroup, readonly MuscleId[]> = {
   'Upper Chest': ['upper_chest'],
@@ -268,35 +72,6 @@ export const MUSCLE_ID_TO_SVG_GROUP: Record<MuscleId, RankedMuscleGroup> = {
   calves: 'Calves',
 };
 
-export interface UnifiedSvgMuscleState {
-  muscle: RankedMuscleGroup;
-  muscleIds: MuscleId[];
-  /** Visual tier mapped to Liftoff RankBadge/SVG gradients */
-  tier: RankTier;
-  division: 0 | 1 | 2 | 3;
-  /** Authentic TOP1 MuscleTier */
-  muscleTier: MuscleTier;
-  label: string;
-  rating: number;
-  capabilityScore: number | null;
-  confidence: MuscleState['capability']['confidence'];
-  sourceExercise: string | null;
-  topExerciseName: string | null;
-  topExerciseId: string | null;
-  exerciseCount: number;
-  recoveryPercent: number;
-  recoveryBand: RecoveryBand;
-  hoursUntilReady: number;
-  acuteSets72h: number;
-  weeklyEffectiveSets: number;
-  mev: number;
-  mav: number;
-  mrv: number;
-  volumeZone: VolumeZone;
-  protectedForUpcomingGoal: boolean;
-  nextTargetPriority: number;
-}
-
 const MUSCLE_TIER_RANK_ORDER: readonly MuscleTier[] = [
   'unmeasured',
   'foundation',
@@ -309,7 +84,7 @@ const MUSCLE_TIER_RANK_ORDER: readonly MuscleTier[] = [
 ];
 
 /**
- * Convert Top1.Fit's 19-muscle BodyPhysiologyReport muscle map into Liftoff's
+ * Convert Top1.Fit's 19-muscle BodyPhysiologyReport muscle map into the app's
  * 20-muscle SVG Bodygraph payload with full Capability, Recovery, and Volume telemetry.
  */
 export function buildSvgMuscleMapFromPhysiology(
@@ -395,7 +170,7 @@ export function buildSvgMuscleMapFromPhysiology(
   return out;
 }
 
-export function mapLiftoffEquipmentToDetailed(equipment: readonly string[]): DetailedEquipmentId[] {
+export function mapEquipmentToDetailed(equipment: readonly string[]): DetailedEquipmentId[] {
   const out = new Set<DetailedEquipmentId>(['none']);
   for (const raw of equipment) {
     const k = raw.trim().toLowerCase();
@@ -441,7 +216,7 @@ export interface DetectedTop1Benchmark {
 }
 
 /**
- * Inspect an exercise logged in Liftoff's ActiveWorkoutSheet and detect whether it
+ * Inspect an exercise logged in ActiveWorkoutSheet and detect whether it
  * qualifies as a competitive Top1.Fit benchmark observation.
  */
 export function detectTop1BenchmarkFromSets(params: {
@@ -601,7 +376,7 @@ export function detectTop1BenchmarkFromSets(params: {
   }
 
   // Timed Dead Hang ONLY — MUST have explicit durationSeconds (never read reps as seconds!)
-  if (id === 'apk_dead_hang' || /\bdead\s*hang\b/i.test(name)) {
+  if (id === 'ex_dead_hang' || id === 'apk_dead_hang' || /\bdead\s*hang\b/i.test(name)) {
     const timed = working.filter((s) => typeof s.durationSeconds === 'number' && s.durationSeconds >= 5 && s.durationSeconds <= 1200);
     if (timed.length) {
       return { metricId: 'dead_hang', value: Math.max(...timed.map((s) => s.durationSeconds!)), unit: 's' };
@@ -612,7 +387,7 @@ export function detectTop1BenchmarkFromSets(params: {
 }
 
 /**
- * Convert a completed Liftoff workout post into a canonical Top1.Fit TrainingEvent
+ * Convert a completed workout post into a canonical Top1.Fit TrainingEvent
  * so Muscle Physiology (recovery %, MEV/MAV/MRV) and Self-Optimization stay 100% live.
  */
 export function buildTop1WorkoutEventFromPost(params: {

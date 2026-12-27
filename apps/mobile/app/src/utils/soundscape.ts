@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createMigratingAsyncStorage } from '../stores/migratingStorage';
 
 export type SoundId =
   | 'egg_shop'
@@ -58,8 +58,8 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
       setMuted: (muted) => set({ muted }),
     }),
     {
-      name: 'apexlift-soundscape-v1',
-      storage: createJSONStorage(() => AsyncStorage),
+      name: 'top1-soundscape-v1',
+      storage: createJSONStorage(() => createMigratingAsyncStorage('apexlift-soundscape-v1')),
     }
   )
 );

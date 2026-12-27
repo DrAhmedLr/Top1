@@ -3,8 +3,7 @@ import { Linking, Platform, Pressable, Share, Switch, View } from 'react-native'
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { signOutAndRevokeSession, trpc } from '../../api/trpc';
-import { getTop1ApiOrigin } from '../../api/top1Cloud';
+import { getApiBaseUrl, signOutAndRevokeSession, trpc } from '../../api/trpc';
 import {
   AppButton,
   AppCard,
@@ -229,12 +228,12 @@ export function ProfileTabScreen() {
         />
 
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16, paddingTop: 2 }}>
-          <Pressable onPress={() => void Linking.openURL(`${getTop1ApiOrigin()}/about`)}>
+          <Pressable onPress={() => void Linking.openURL(`${getApiBaseUrl()}/about`)}>
             <AppText size="xsm" tone="sub">
               {l('About', 'À propos', 'عن التطبيق')}
             </AppText>
           </Pressable>
-          <Pressable onPress={() => void Linking.openURL(`${getTop1ApiOrigin()}/privacy`)}>
+          <Pressable onPress={() => void Linking.openURL(`${getApiBaseUrl()}/privacy`)}>
             <AppText size="xsm" tone="sub">
               {l('Privacy', 'Confidentialité', 'الخصوصية')}
             </AppText>

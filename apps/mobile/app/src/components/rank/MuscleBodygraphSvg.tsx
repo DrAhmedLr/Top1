@@ -6,8 +6,8 @@ import {
   TOP1_RECOVERY_COLORS,
   TOP1_VOLUME_COLORS,
   type RankTier,
-} from '@apexlift/shared';
-import type { RecoveryBand, VolumeZone } from '@top1/engine';
+} from '@top1/shared/client';
+import type { RecoveryBand, VolumeZone } from '@top1/engine/client';
 import { RANK_BODYGRAPH_GRADIENTS } from '../../theme/rankGradients';
 import { useTheme } from '../../theme/ThemeProvider';
 import {

@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Animated, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
-import type { RankTier } from '@apexlift/shared';
+import type { RankTier } from '@top1/shared/client';
 import { useFloatEffect } from '../../theme/animations';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba } from '../../theme/tokens';

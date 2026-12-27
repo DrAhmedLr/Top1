@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const storageMap = new Map<string, string>();
+const storageMap = vi.hoisted(() => new Map<string, string>());
 
 vi.mock('react-native', () => ({
   Platform: { OS: 'web' },
@@ -43,6 +43,7 @@ vi.mock('./stores/storage', () => ({
 
 import { normalizeAppPath } from './navigation/linking';
 import { useAuthStore } from './stores/authStore';
+import { createMigratingAsyncStorage } from './stores/migratingStorage';
 import { useWorkoutStore } from './stores/workoutStore';
 import { APP_THEMES } from './theme/themes';
 import { buildCumulativeMuscleMap } from './utils/muscleMap';
@@ -64,7 +65,7 @@ import {
   setFunnelConsent,
 } from './utils/funnelTelemetry';
 
-describe('@apexlift/app core logic', () => {
+describe('@top1/app core logic', () => {
   beforeEach(() => {
     storageMap.clear();
   });
@@ -196,7 +197,7 @@ describe('@apexlift/app core logic', () => {
       name: 'Day 1',
       exercises: [
         {
-          exerciseId: 'apk_dead_hang',
+          exerciseId: 'ex_dead_hang',
           exerciseName: 'Dead Hang',
           equipment: 'Bodyweight',
           primaryMuscles: ['Forearms'],
@@ -321,5 +322,14 @@ describe('@apexlift/app core logic', () => {
     expect(teen.supplementsAgeGated).toBe(true);
     expect(teen.supplementLevers).toHaveLength(0);
     expect(adult.successProbability).toBeGreaterThan(teen.successProbability);
+  });
+
+  it('migrates legacy AsyncStorage keys silently and deletes the old key', async () => {
+    storageMap.set('apexlift-auth-store', '{"user":null}');
+    const storage = createMigratingAsyncStorage('apexlift-auth-store');
+    const migrated = await storage.getItem('top1-auth-store');
+    expect(migrated).toBe('{"user":null}');
+    expect(storageMap.get('top1-auth-store')).toBe('{"user":null}');
+    expect(storageMap.has('apexlift-auth-store')).toBe(false);
   });
 });

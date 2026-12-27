@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createMigratingAsyncStorage } from './migratingStorage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
@@ -384,8 +384,8 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         }),
     }),
     {
-      name: 'apexlift-workout-store',
-      storage: createJSONStorage(() => AsyncStorage),
+      name: 'top1-workout-store',
+      storage: createJSONStorage(() => createMigratingAsyncStorage('apexlift-workout-store')),
       partialize: (state) => ({
         session: state.session,
         restTimerEndAt: state.restTimerEndAt,

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { formatDuration, formatWeight } from '@apexlift/shared';
+import { formatDuration, formatWeight } from '@top1/shared/client';
 import { trpc } from '../../api/trpc';
 import { ConfettiOverlay } from '../../components/fx/ConfettiOverlay';
 import {

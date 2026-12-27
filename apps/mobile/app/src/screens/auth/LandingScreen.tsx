@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { getTop1ApiOrigin } from '../../api/top1Cloud';
+import { getApiBaseUrl } from '../../api/trpc';
 import {
   AppButton,
   AppCard,
@@ -221,13 +221,13 @@ export function LandingScreen({ navigation }: Props) {
         </View>
 
         <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 12 }}>
-          <Pressable onPress={() => void Linking.openURL(`${getTop1ApiOrigin()}/about`)}>
+          <Pressable onPress={() => void Linking.openURL(`${getApiBaseUrl()}/about`)}>
             <AppText size="xxsm" tone="sub">
               {l('About', 'À propos', 'عن التطبيق')}
             </AppText>
           </Pressable>
           <AppText size="xxsm" tone="ghost">·</AppText>
-          <Pressable onPress={() => void Linking.openURL(`${getTop1ApiOrigin()}/privacy`)}>
+          <Pressable onPress={() => void Linking.openURL(`${getApiBaseUrl()}/privacy`)}>
             <AppText size="xxsm" tone="sub">
               {l('Privacy', 'Confidentialité', 'الخصوصية')}
             </AppText>

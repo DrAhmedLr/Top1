@@ -1,7 +1,5 @@
 import { nativeOrigin, nativeCorsHeaders } from './lib/nativeApi';
-import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSupabaseConfig } from './lib/supabaseConfig';
 import { contentSecurityPolicy } from './lib/securityHeaders';
 
 const SPA_EXACT_ROUTES = new Set([
@@ -12,22 +10,13 @@ const SPA_EXACT_ROUTES = new Set([
   '/home',
   '/workouts',
   '/ranks',
-  '/nutrition',
   '/profile',
-  '/themes',
   '/exercises',
-  '/schedule',
   '/generator',
-  '/recap',
-  '/friends',
-  '/leaderboard',
-  '/shop',
-  '/notifications',
   '/new-password',
   '/login',
   '/forgot-password',
   '/coach',
-  '/feedback',
   // Legacy PascalCase SPA aliases (never 404 on reload or bookmarks)
   '/Landing',
   '/SignIn',
@@ -49,25 +38,20 @@ const SPA_PREFIX_ROUTES = [
   '/rank/',
   '/ranks/',
   '/progress/',
-  '/post/',
-  '/u/',
   '/settings/',
-  '/recovery/',
-  '/nutrition/',
   '/workout/',
 ];
 
-function isUnifiedAppShellPath(pathname: string, hasViewParam: boolean): boolean {
-  if (pathname === '/' && !hasViewParam) return true;
+function isUnifiedAppShellPath(pathname: string): boolean {
+  if (pathname === '/') return true;
   if (SPA_EXACT_ROUTES.has(pathname)) return true;
   return SPA_PREFIX_ROUTES.some((prefix) => pathname.startsWith(prefix));
 }
 
-export async function middleware(request: NextRequest) {
+export function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
-  // Never let middleware stamp a competing CSP nonce on the internal app-shell rewrite target
-  // (Next.js loopback self-proxying on 127.0.0.1/::1 otherwise re-enters middleware).
+  // Never let middleware stamp a competing CSP nonce on the internal app-shell rewrite target.
   if (pathname === '/api/app-shell') {
     return NextResponse.next();
   }
@@ -85,78 +69,23 @@ export async function middleware(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.delete('x-nonce');
 
-  // Serve the unified TOP1% gamified mobile-first experience at `/` and all SPA deep links
-  // while preserving classic deep links (/?view=...) and reserved Next.js routes (/admin, /share, /classic, /api/*, /about, /privacy, /sign-in, /reset-password, /account, /auth).
-  const isAppShell = isUnifiedAppShellPath(pathname, request.nextUrl.searchParams.has('view'));
+  const isAppShell = isUnifiedAppShellPath(pathname);
   const nonce = crypto.randomUUID();
   headers.set('x-nonce', nonce);
 
-  const policy = isAppShell
-    ? null
-    : contentSecurityPolicy(nonce, process.env.NODE_ENV === 'development');
-  if (policy) headers.set('Content-Security-Policy', policy);
-
-  const makeResponse = () => {
-    if (isAppShell) {
-      const url = request.nextUrl.clone();
-      url.pathname = '/api/app-shell';
-      return NextResponse.rewrite(url, { request: { headers } });
-    }
-    const r = NextResponse.next({ request: { headers } });
-    if (policy) r.headers.set('Content-Security-Policy', policy);
-    return r;
-  };
-
-  let response = makeResponse();
-  const config = getSupabaseConfig();
-  if (!config) return response;
-  if (!request.cookies.getAll().some((cookie) => /^sb-.*-auth-token/.test(cookie.name))) {
-    return response;
+  if (isAppShell) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/api/app-shell';
+    return NextResponse.rewrite(url, { request: { headers } });
   }
 
-  // An auth outage must not hold every page until Vercel's middleware deadline.
-  // Authorization remains enforced by server handlers and database RLS.
-  const controller = new AbortController();
-  let expired = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const supabase = createServerClient(config.url, config.key, {
-    global: {
-      fetch: (input, init) => fetch(input, { ...init, signal: controller.signal }),
-    },
-    cookies: {
-      getAll: () => request.cookies.getAll(),
-      setAll(items, sdkHeaders) {
-        if (expired) return;
-        items.forEach(({ name, value }) => request.cookies.set(name, value));
-        headers.set('cookie', request.headers.get('cookie') ?? '');
-        response = makeResponse();
-        items.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
-        Object.entries(sdkHeaders).forEach(([name, value]) => response.headers.set(name, value));
-      },
-    },
-  });
-  try {
-    await Promise.race([
-      supabase.auth.getClaims(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          expired = true;
-          controller.abort();
-          reject(new Error('Middleware auth deadline exceeded'));
-        }, 3000);
-      }),
-    ]);
-  } catch {
-    // Keep existing cookies on transient failures so the browser can retry.
-    response = makeResponse();
-    console.warn('Middleware auth unavailable; continuing without session refresh');
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-  response.headers.set('Cache-Control', 'private, no-store');
+  const policy = contentSecurityPolicy(nonce, process.env.NODE_ENV === 'development');
+  headers.set('Content-Security-Policy', policy);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set('Content-Security-Policy', policy);
   return response;
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|_expo|assets|media|icons|manifest\\.webmanifest|sw\\.js|api/app-shell|\\.well-known|favicon.ico|robots.txt|sitemap.xml).*)'],
+  matcher: ['/((?!_next/static|_next/image|_expo|assets|media|icons|manifest\\.webmanifest|sw\\.js|offline\\.html|api/app-shell|\\.well-known|favicon.ico|robots.txt|sitemap.xml).*)'],
 };

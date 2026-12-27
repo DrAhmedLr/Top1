@@ -4,7 +4,7 @@ import { createDatabase, type AppDatabase } from './db/index.js';
 import { seedDatabase } from './db/seed.js';
 import { appRouter } from './routers/index.js';
 
-describe('@apexlift/server auth, user & rank preview API', () => {
+describe('@top1/server auth, user & rank preview API', () => {
   let client: Client;
   let db: AppDatabase;
 
@@ -41,7 +41,7 @@ describe('@apexlift/server auth, user & rank preview API', () => {
     expect(preview.rating).toBeGreaterThan(300);
 
     const signedUp = await anonCaller.auth.signUp({
-      email: 'newlifter@apexlift.app',
+      email: 'newlifter@top1.fit',
       password: 'password123',
       username: 'new_lifter',
       displayName: 'Jordan Lee',
@@ -90,12 +90,12 @@ describe('@apexlift/server auth, user & rank preview API', () => {
   it('signs in with seeded demo credentials and supports password reset', async () => {
     const caller = appRouter.createCaller({ db });
     const res = await caller.auth.signIn({
-      identifier: 'demo@apexlift.app',
+      identifier: 'demo@top1.fit',
       password: 'demo1234',
     });
     expect(res.user.username).toBe('alexlifts');
 
-    const req = await caller.auth.requestPasswordReset({ email: 'demo@apexlift.app' });
+    const req = await caller.auth.requestPasswordReset({ email: 'demo@top1.fit' });
     expect(req.ok).toBe(true);
     expect(req.devResetToken).toBeTruthy();
 
@@ -116,7 +116,7 @@ describe('@apexlift/server auth, user & rank preview API', () => {
     delete process.env.RESEND_API_KEY;
     try {
       await expect(
-        caller.auth.requestPasswordReset({ email: 'demo@apexlift.app' })
+        caller.auth.requestPasswordReset({ email: 'demo@top1.fit' })
       ).rejects.toThrow('currently unavailable');
 
       // With RESEND_API_KEY configured, deliver via Resend and never leak devResetToken
@@ -128,7 +128,7 @@ describe('@apexlift/server auth, user & rank preview API', () => {
         })
       );
       try {
-        const prodReq = await caller.auth.requestPasswordReset({ email: 'demo@apexlift.app' });
+        const prodReq = await caller.auth.requestPasswordReset({ email: 'demo@top1.fit' });
         expect(prodReq.ok).toBe(true);
         expect(prodReq.devResetToken).toBeNull();
         expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -141,7 +141,7 @@ describe('@apexlift/server auth, user & rank preview API', () => {
           html: string;
           text: string;
         };
-        expect(payload.to).toEqual(['demo@apexlift.app']);
+        expect(payload.to).toEqual(['demo@top1.fit']);
         expect(payload.from).toContain('auth.top1.fit');
         expect(payload.html).toContain('/new-password?token=');
         expect(payload.text).toContain('/new-password?token=');

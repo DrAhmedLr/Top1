@@ -105,14 +105,14 @@ export function SignInScreen({ navigation }: Props) {
               Local Seed Account
             </AppText>
             <AppText size="xsm" tone="sub">
-              Email: demo@apexlift.app • Password: demo1234
+              Email: demo@top1.fit • Password: demo1234
             </AppText>
             <AppButton
               title="Fill Demo Credentials"
               size="sm"
               variant="outline"
               onPress={() => {
-                setIdentifier('demo@apexlift.app');
+                setIdentifier('demo@top1.fit');
                 setPassword('demo1234');
               }}
             />

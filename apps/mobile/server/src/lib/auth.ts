@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 function getJwtSecret(): string {
-  const configured = process.env.TOP1_JWT_SECRET || process.env.APEXLIFT_JWT_SECRET;
+  const configured = process.env.TOP1_JWT_SECRET;
   if (configured && configured.length >= 16) return configured;
   if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
     throw new Error('TOP1_JWT_SECRET (at least 16 chars) must be configured in production.');
@@ -129,6 +129,24 @@ export function verifyAccessToken(token: string):
   } catch {
     return { ok: false, reason: 'invalid' };
   }
+}
+
+export function signAnonWithdrawalToken(anonId: string): string {
+  return base64UrlEncode(
+    crypto
+      .createHmac('sha256', getJwtSecret())
+      .update(`funnel-withdraw:${anonId}`)
+      .digest()
+  );
+}
+
+export function verifyAnonWithdrawalToken(anonId: string, token: string): boolean {
+  if (!anonId || !token) return false;
+  const expected = signAnonWithdrawalToken(anonId);
+  const a = Buffer.from(token);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 export function getRefreshExpiryIso(): string {

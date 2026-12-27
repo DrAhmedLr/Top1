@@ -16,7 +16,6 @@ export function getMobileDb(): Promise<AppDatabase> {
       const configuredUrl =
         process.env.TOP1_MOBILE_DATABASE_URL ||
         process.env.TURSO_DATABASE_URL ||
-        process.env.LIFTOFF_DATABASE_URL ||
         process.env.DATABASE_URL;
       const authToken =
         process.env.TOP1_MOBILE_DATABASE_AUTH_TOKEN ||
@@ -35,7 +34,10 @@ export function getMobileDb(): Promise<AppDatabase> {
         configuredUrl ||
         (process.env.VERCEL === '1' ? 'file:/tmp/top1-mobile.db' : 'file:./.next/top1-mobile.db');
       const { db } = await createDatabase(dbUrl, authToken);
-      await seedDatabase(db);
+      // Skip catalog seeding on remote Turso/Vercel cold starts (run `npm run db:seed` at deploy time).
+      if (process.env.VERCEL !== '1' || dbUrl.startsWith('file:')) {
+        await seedDatabase(db);
+      }
       return db;
     })().catch((err) => {
       dbReadyPromise = null;

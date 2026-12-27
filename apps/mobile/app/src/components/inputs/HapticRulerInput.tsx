@@ -10,7 +10,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { parseLocaleNumber } from '@apexlift/shared';
+import { parseLocaleNumber } from '@top1/shared/client';
 import { useBumpSpring } from '../../theme/animations';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';

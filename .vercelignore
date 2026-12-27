@@ -9,10 +9,7 @@ node_modules/
 *.apk
 .env*
 !.env.example
-supabase/.temp/
-.pnpm-store/
 .git/
-
-# Native app sources are built separately; keep apps/mobile/server and packages for /api/trpc.
-/apps/mobile/node_modules/
-/apps/mobile/app/
+apps/mobile/app/.expo/
+apps/mobile/app/dist/
+apps/mobile/server/*.db*

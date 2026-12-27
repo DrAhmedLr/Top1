@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { kgToLbs, lbsToKg } from '@apexlift/shared';
+import { kgToLbs, lbsToKg } from '@top1/shared/client';
 import { useLocale } from '../../i18n/LocaleProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';

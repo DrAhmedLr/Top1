@@ -1,8 +1,20 @@
-/* TOP1 PWA Service Worker — static shell caching only (never caches /api/ or auth responses). */
-const CACHE_NAME = 'top1-static-v1';
+/* TOP1 PWA Service Worker — build-versioned static shell caching (never caches /api/ or auth). */
+const CACHE_NAME = 'top1-static-73334cc0a75b';
+const PRECACHE_URLS = [
+  "/offline.html",
+  "/manifest.webmanifest",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/_expo/static/js/web/index-088d1f1a04e8687cd7409547011db4d0.js"
+];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -35,7 +47,8 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/_expo/static/') ||
     url.pathname.startsWith('/assets/') ||
     url.pathname.startsWith('/icons/') ||
-    url.pathname === '/manifest.webmanifest';
+    url.pathname === '/manifest.webmanifest' ||
+    url.pathname === '/offline.html';
 
   if (isStaticAsset) {
     event.respondWith(
@@ -59,7 +72,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req).catch(async () => {
         const cache = await caches.open(CACHE_NAME);
-        return (await cache.match(req)) || (await cache.match('/')) || Response.error();
+        return (await cache.match('/offline.html')) || Response.error();
       })
     );
   }

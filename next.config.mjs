@@ -5,6 +5,9 @@ export default (phase) => ({
   distDir: phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next',
   devIndicators: false,
   serverExternalPackages: ['@libsql/client', 'libsql'],
+  outputFileTracingIncludes: {
+    '/api/app-shell': ['./public/app-manifest.json'],
+  },
   webpack(config, { isServer }) {
     const rootNodeModules = path.resolve(process.cwd(), 'node_modules');
     config.resolve.modules = [rootNodeModules, ...(config.resolve.modules || ['node_modules'])];
@@ -42,12 +45,6 @@ export default (phase) => ({
         source: '/_expo/static/(.*)',
         headers: [
           { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
-        ],
-      },
-      {
-        source: '/media/(.*)',
-        headers: [
-          { key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=86400' },
         ],
       },
       {

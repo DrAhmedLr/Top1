@@ -80,20 +80,20 @@ export async function sendPasswordResetEmail(
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Reset your TOP1% password</title>
   </head>
-  <body style="margin:0;background:#0f0a18;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#121826;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0f0a18;">
+  <body style="margin:0;background:#000000;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#121826;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#000000;">
       <tr>
         <td style="padding:32px 16px;">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;">
             <tr>
               <td style="padding:32px;">
-                <p style="font-size:22px;font-weight:900;letter-spacing:1px;margin:0 0 24px;color:#0f0a18;">TOP1%</p>
+                <p style="font-size:22px;font-weight:900;letter-spacing:1px;margin:0 0 24px;color:#000000;">TOP1%</p>
                 <h1 style="font-size:24px;line-height:1.3;margin:0 0 12px;color:#121826;">Reset your password</h1>
                 <p style="font-size:15px;line-height:1.6;margin:0 0 24px;color:#334155;">
                   Hi${greetingName}, we received a request to reset your TOP1% account password. Click the button below to choose a new password.
                 </p>
                 <p style="margin:24px 0;">
-                  <a href="${safeUrl}" style="display:inline-block;background:#0f0a18;color:#59b9f9;text-decoration:none;padding:14px 24px;border-radius:10px;font-size:15px;font-weight:700;">
+                  <a href="${safeUrl}" style="display:inline-block;background:#000000;color:#0A84FF;text-decoration:none;padding:14px 24px;border-radius:10px;font-size:15px;font-weight:700;">
                     Reset password
                   </a>
                 </p>
@@ -107,10 +107,10 @@ export async function sendPasswordResetEmail(
                   This link expires in 30 minutes and can only be used once. If you didn&rsquo;t request a password reset, you can safely ignore this email.
                 </p>
                 <p style="font-size:12px;line-height:1.5;margin:16px 0 0;color:#94a3b8;word-break:break-all;">
-                  Link not working? Open: <a href="${safeUrl}" style="color:#2563eb;">${safeUrl}</a>
+                  Link not working? Open: <a href="${safeUrl}" style="color:#0A84FF;">${safeUrl}</a>
                 </p>
                 <p style="font-size:12px;margin:16px 0 0;">
-                  <a href="${safeSite}" style="color:#2563eb;text-decoration:none;">top1.fit</a>
+                  <a href="${safeSite}" style="color:#0A84FF;text-decoration:none;">top1.fit</a>
                 </p>
               </td>
             </tr>

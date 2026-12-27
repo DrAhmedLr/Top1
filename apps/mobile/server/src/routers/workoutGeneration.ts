@@ -6,7 +6,7 @@ import {
   type GeneratorPreset,
   type MuscleId,
 } from '@top1/engine';
-import { mapLiftoffEquipmentToDetailed, MUSCLE_ID_TO_SVG_GROUP } from '@apexlift/shared';
+import { mapEquipmentToDetailed, MUSCLE_ID_TO_SVG_GROUP } from '@top1/shared';
 import { exercises, workoutEnvironments } from '../db/schema.js';
 import { generateId } from '../lib/auth.js';
 import { loadUserTop1Context } from '../lib/top1Context.js';
@@ -116,7 +116,7 @@ export const workoutGenerationRouter = router({
 
       const equipmentOverride =
         input.equipment && input.equipment.length > 0
-          ? mapLiftoffEquipmentToDetailed(input.equipment)
+          ? mapEquipmentToDetailed(input.equipment)
           : undefined;
 
       const plan = generateAdaptiveWorkout({

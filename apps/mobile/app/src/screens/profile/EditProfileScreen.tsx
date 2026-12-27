@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { kgToLbs, lbsToKg, type RankingSex, type WeightUnit } from '@apexlift/shared';
+import { kgToLbs, lbsToKg, type RankingSex, type WeightUnit } from '@top1/shared/client';
 import { trpc } from '../../api/trpc';
 import { HapticRulerInput } from '../../components/inputs';
 import {

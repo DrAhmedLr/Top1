@@ -1,37 +1,20 @@
 import { TRPCError } from '@trpc/server';
 import { and, desc, eq, inArray, ne } from 'drizzle-orm';
-import crypto from 'node:crypto';
 import { z } from 'zod';
-import { updateProfileSchema } from '@apexlift/shared';
+import { updateProfileSchema } from '@top1/shared';
 import {
-  blockedUsers,
   bodyMeasurements,
   coachDecisions,
-  customExerciseOntology,
-  dailyVaultClaims,
   exerciseRanks,
   exercises,
-  foodBundles,
-  foodLogs,
-  foods,
-  friendships,
   goals,
-  healthLogs,
-  macroGoals,
   metricObservations,
-  notificationSettings,
   personalWorkspaces,
   presetExercises,
   presets,
-  publicDuels,
   rankHistory,
-  scheduleRules,
   trainingLedgerEvents,
-  userInventory,
-  userMedals,
-  userQuests,
   users,
-  wearableSnapshots,
   workoutEnvironments,
   workoutExerciseLogs,
   workoutFolders,
@@ -39,7 +22,7 @@ import {
   workoutPosts,
   workoutSets,
 } from '../db/schema.js';
-import { safeJsonParse } from '../lib/accessControl.js';
+import { enforceRateLimit } from '../lib/rateLimit.js';
 import { protectedProcedure, publicProcedure, router } from '../trpc.js';
 import { serializeUser } from './auth.js';
 
@@ -51,6 +34,12 @@ export const userRouter = router({
   checkUsernameAvailable: publicProcedure
     .input(z.object({ username: z.string().trim().min(3).max(24) }))
     .query(async ({ ctx, input }) => {
+      await enforceRateLimit(ctx.db, {
+        scope: 'user.checkUsernameAvailable.ip',
+        identifier: ctx.clientIp ?? 'unknown',
+        limit: 30,
+        windowMs: 5 * 60 * 1000,
+      });
       const [found] = await ctx.db
         .select({ id: users.id })
         .from(users)
@@ -105,51 +94,6 @@ export const userRouter = router({
       return serializeUser(updated);
     }),
 
-  updatePublicProfile: protectedProcedure
-    .input(
-      z.object({
-        enabled: z.boolean(),
-        rotateToken: z.boolean().optional(),
-        fields: z
-          .object({
-            showStanding: z.boolean().default(true),
-            showCoverage: z.boolean().default(true),
-            showStreak: z.boolean().default(false),
-          })
-          .optional(),
-      })
-    )
-    .mutation(async ({ ctx, input }) => {
-      const nextToken =
-        !input.enabled
-          ? null
-          : input.rotateToken || !ctx.user.publicProfileToken
-            ? crypto.randomBytes(12).toString('base64url')
-            : ctx.user.publicProfileToken;
-      const nextFields = input.fields
-        ? JSON.stringify(input.fields)
-        : ctx.user.publicProfileFieldsJson;
-      await ctx.db
-        .update(users)
-        .set({
-          publicProfileEnabled: input.enabled,
-          publicProfileToken: nextToken,
-          publicProfileFieldsJson: nextFields,
-          updatedAt: new Date().toISOString(),
-        })
-        .where(eq(users.id, ctx.user.id));
-      return {
-        enabled: input.enabled,
-        token: nextToken,
-        sharePath: nextToken ? `/share/card/${nextToken}` : null,
-        fields: safeJsonParse(nextFields, {
-          showStanding: true,
-          showCoverage: true,
-          showStreak: false,
-        }),
-      };
-    }),
-
   exportData: protectedProcedure.query(async ({ ctx }) => {
     const uid = ctx.user.id;
     const [
@@ -163,26 +107,10 @@ export const userRouter = router({
       workspaces,
       decisions,
       customExRows,
-      customFoodRows,
-      bundles,
-      mGoals,
       measurements,
-      nutritionLogs,
-      dailyHealth,
-      wearables,
       userGoals,
       plans,
-      schedRules,
       envs,
-      uQuests,
-      uMedals,
-      vaultClaims,
-      inventory,
-      notifSettingsRows,
-      friendRows,
-      blockedRows,
-      duels,
-      customOnt,
     ] = await Promise.all([
       ctx.db.select().from(workoutPosts).where(eq(workoutPosts.userId, uid)).orderBy(desc(workoutPosts.completedAt)),
       ctx.db.select().from(presets).where(eq(presets.userId, uid)),
@@ -194,29 +122,12 @@ export const userRouter = router({
       ctx.db.select().from(personalWorkspaces).where(eq(personalWorkspaces.userId, uid)),
       ctx.db.select().from(coachDecisions).where(eq(coachDecisions.userId, uid)),
       ctx.db.select().from(exercises).where(eq(exercises.authorId, uid)),
-      ctx.db.select().from(foods).where(eq(foods.authorId, uid)),
-      ctx.db.select().from(foodBundles).where(eq(foodBundles.userId, uid)),
-      ctx.db.select().from(macroGoals).where(eq(macroGoals.userId, uid)),
       ctx.db.select().from(bodyMeasurements).where(eq(bodyMeasurements.userId, uid)),
-      ctx.db.select().from(foodLogs).where(eq(foodLogs.userId, uid)),
-      ctx.db.select().from(healthLogs).where(eq(healthLogs.userId, uid)),
-      ctx.db.select().from(wearableSnapshots).where(eq(wearableSnapshots.userId, uid)),
       ctx.db.select().from(goals).where(eq(goals.userId, uid)),
       ctx.db.select().from(workoutPlans).where(eq(workoutPlans.userId, uid)),
-      ctx.db.select().from(scheduleRules).where(eq(scheduleRules.userId, uid)),
       ctx.db.select().from(workoutEnvironments).where(eq(workoutEnvironments.userId, uid)),
-      ctx.db.select().from(userQuests).where(eq(userQuests.userId, uid)),
-      ctx.db.select().from(userMedals).where(eq(userMedals.userId, uid)),
-      ctx.db.select().from(dailyVaultClaims).where(eq(dailyVaultClaims.userId, uid)),
-      ctx.db.select().from(userInventory).where(eq(userInventory.userId, uid)),
-      ctx.db.select().from(notificationSettings).where(eq(notificationSettings.userId, uid)),
-      ctx.db.select().from(friendships).where(eq(friendships.userId, uid)),
-      ctx.db.select().from(blockedUsers).where(eq(blockedUsers.blockerId, uid)),
-      ctx.db.select().from(publicDuels).where(eq(publicDuels.creatorUserId, uid)),
-      ctx.db.select().from(customExerciseOntology).where(eq(customExerciseOntology.userId, uid)),
     ]);
 
-    // Nest workout exercise logs + sets inside each exported workout post
     const postIds = posts.map((p) => p.id);
     const logs = postIds.length > 0
       ? await ctx.db.select().from(workoutExerciseLogs).where(inArray(workoutExerciseLogs.postId, postIds))
@@ -238,7 +149,6 @@ export const userRouter = router({
       logsByPost.set(l.postId, arr);
     }
 
-    // Nest preset exercises inside each exported preset
     const presetIds = userPresets.map((p) => p.id);
     const pExRows = presetIds.length > 0
       ? await ctx.db.select().from(presetExercises).where(inArray(presetExercises.presetId, presetIds))
@@ -251,7 +161,7 @@ export const userRouter = router({
     }
 
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       exportedAt: new Date().toISOString(),
       platform: 'TOP1%',
       exportCompleteness: {
@@ -278,26 +188,10 @@ export const userRouter = router({
       personalWorkspace: workspaces[0] ?? null,
       coachDecisions: decisions,
       customExercises: customExRows,
-      customExerciseOntology: customOnt,
-      customFoods: customFoodRows,
-      foodBundles: bundles,
-      macroGoals: mGoals[0] ?? null,
       bodyMeasurements: measurements,
-      foodLogs: nutritionLogs,
-      healthLogs: dailyHealth,
-      wearableSnapshots: wearables,
       goals: userGoals,
       workoutPlans: plans,
-      scheduleRules: schedRules,
       workoutEnvironments: envs,
-      userQuests: uQuests,
-      userMedals: uMedals,
-      dailyVaultClaims: vaultClaims,
-      inventory,
-      notificationSettings: notifSettingsRows[0] ?? null,
-      friends: friendRows,
-      blockedUsers: blockedRows,
-      publicDuels: duels,
     };
   }),
 });

@@ -26,11 +26,17 @@
       "@/*": [
         "./*"
       ],
-      "@apexlift/shared": [
+      "@top1/shared": [
         "./apps/mobile/packages/shared/src/index.ts"
+      ],
+      "@top1/shared/client": [
+        "./apps/mobile/packages/shared/src/client.ts"
       ],
       "@top1/engine": [
         "./apps/mobile/packages/top1-engine/src/index.ts"
+      ],
+      "@top1/engine/client": [
+        "./apps/mobile/packages/top1-engine/src/client.ts"
       ]
     }
   },

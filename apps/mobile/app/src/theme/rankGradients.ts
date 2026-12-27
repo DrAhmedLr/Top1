@@ -1,4 +1,4 @@
-import type { RankTier } from '@apexlift/shared';
+import type { RankTier } from '@top1/shared/client';
 
 /**
  * Unified heat-to-apex anatomical SVG bodygraph gradients aligned 1:1 with PERCENT_BAND_GRADIENTS.

@@ -2,7 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { formatWeight } from '@apexlift/shared';
+import { formatWeight } from '@top1/shared/client';
 import { trpc } from '../../api/trpc';
 import {
   AppButton,

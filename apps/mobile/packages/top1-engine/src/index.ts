@@ -72,7 +72,6 @@ export {
 
 export { recordedCoverage } from '../../../../../lib/coverage';
 
-export { illustrativeTopPercent, rankingLabel } from '../../../../../lib/ranking';
 export { getMetricCohortNorm } from '../../../../../lib/demographics';
 export {
   protocolOptions,
@@ -139,9 +138,7 @@ export {
 } from '../../../../../lib/performanceTiers';
 
 export { TOP_BAND_EDGES, type TopBand } from '../../../../../lib/topBands';
-export { challengeBand, referenceRank, personalPosition } from '../../../../../lib/rankExplorer';
 export { benchmarkEvidence } from '../../../../../lib/benchmarkCoverage';
-export { metricStandings } from '../../../../../lib/metricStandings';
 export { performanceProfileAtTest } from '../../../../../lib/performanceContext';
 
 // History & Observations
@@ -298,12 +295,11 @@ export {
   type ExerciseDefinition,
 } from '../../../../../lib/exerciseOntology';
 
-export { type WearableSource } from '../../../../../lib/adapters/healthSync';
-
 export {
   WEARABLE_READINESS_VERSION,
   normalizeWearableSnapshot,
   evaluateWearableReadiness,
+  type WearableSource,
   type WearableDailySnapshot,
   type WearableReadinessSignal,
 } from '../../../../../lib/wearableReadiness';

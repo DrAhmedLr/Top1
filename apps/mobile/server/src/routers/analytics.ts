@@ -1,7 +1,13 @@
+import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { appFunnelEvents, users } from '../db/schema.js';
-import { generateId } from '../lib/auth.js';
+import {
+  generateId,
+  signAnonWithdrawalToken,
+  verifyAnonWithdrawalToken,
+} from '../lib/auth.js';
+import { enforceRateLimit } from '../lib/rateLimit.js';
 import { protectedProcedure, publicProcedure, router } from '../trpc.js';
 
 const funnelStepEnum = z.enum([
@@ -32,6 +38,13 @@ export const analyticsRouter = router({
   recordFunnelEvent: publicProcedure
     .input(funnelEventSchema)
     .mutation(async ({ ctx, input }) => {
+      await enforceRateLimit(ctx.db, {
+        scope: 'analytics.recordFunnelEvent.ip',
+        identifier: ctx.clientIp ?? 'unknown',
+        limit: 60,
+        windowMs: 60 * 60 * 1000,
+      });
+
       await ctx.db
         .insert(appFunnelEvents)
         .values({
@@ -46,12 +59,24 @@ export const analyticsRouter = router({
           createdAt: new Date().toISOString(),
         })
         .onConflictDoNothing();
-      return { ok: true };
+
+      return { ok: true, withdrawToken: signAnonWithdrawalToken(input.anonId) };
     }),
 
   withdrawConsent: publicProcedure
-    .input(z.object({ anonId: z.string().min(8).max(80) }))
+    .input(
+      z.object({
+        anonId: z.string().min(8).max(80),
+        withdrawToken: z.string().min(16).max(200),
+      })
+    )
     .mutation(async ({ ctx, input }) => {
+      if (!verifyAnonWithdrawalToken(input.anonId, input.withdrawToken)) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'Invalid withdrawal receipt for this anonymous session.',
+        });
+      }
       await ctx.db
         .delete(appFunnelEvents)
         .where(eq(appFunnelEvents.anonId, input.anonId));
@@ -59,13 +84,24 @@ export const analyticsRouter = router({
     }),
 
   setAccountConsent: protectedProcedure
-    .input(z.object({ analyticsConsent: z.boolean(), anonId: z.string().min(8).max(80).optional() }))
+    .input(
+      z.object({
+        analyticsConsent: z.boolean(),
+        anonId: z.string().min(8).max(80).optional(),
+        withdrawToken: z.string().min(16).max(200).optional(),
+      })
+    )
     .mutation(async ({ ctx, input }) => {
       await ctx.db
         .update(users)
         .set({ analyticsConsent: input.analyticsConsent, updatedAt: new Date().toISOString() })
         .where(eq(users.id, ctx.user.id));
-      if (!input.analyticsConsent && input.anonId) {
+      if (
+        !input.analyticsConsent &&
+        input.anonId &&
+        input.withdrawToken &&
+        verifyAnonWithdrawalToken(input.anonId, input.withdrawToken)
+      ) {
         await ctx.db
           .delete(appFunnelEvents)
           .where(eq(appFunnelEvents.anonId, input.anonId));

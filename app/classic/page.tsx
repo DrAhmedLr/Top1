@@ -18,8 +18,7 @@ export default function ClassicSunsetPage() {
         <p>
           TOP1.Fit now lives in one focused app at <strong>/</strong> with three tabs —
           <strong> Today</strong>, <strong>Train</strong>, and <strong>Progress</strong> —
-          plus settings. Historical <code>/share/&lt;username&gt;</code> snapshots remain
-          separate and are never auto-merged by username.
+          plus settings.
         </p>
       </section>
       <Link href="/" className="primary-button">Open TOP1.Fit →</Link>

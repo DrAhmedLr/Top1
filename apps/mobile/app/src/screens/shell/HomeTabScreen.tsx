@@ -5,18 +5,12 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { trpc } from '../../api/trpc';
 import { RankUpCinematicModal } from '../../components/fx/RankUpCinematicModal';
-import {
-  AppleDatePickerField,
-  HapticRulerInput,
-  LiveRankPreviewHeader,
-  RepsCounterInput,
-  TimedPerformanceInput,
-  WeightRepsInput,
-} from '../../components/inputs';
+import { ProtocolActionList } from '../../components/home/ProtocolActionList';
+import { RetestPromptModal } from '../../components/home/RetestPromptModal';
+import { TodayReadinessBar } from '../../components/home/TodayReadinessBar';
 import {
   AppButton,
   AppCard,
-  AppModal,
   AppText,
   AvatarView,
   PercentageBadge,
@@ -39,8 +33,6 @@ import {
   formatTopPercent,
   inferSilentMethod,
   isLiftMetric,
-  isRepsMetric,
-  isTimedMetric,
   percentToVisualSpec,
   shortMetricName,
   workspaceEquipmentToGeneratorList,
@@ -52,19 +44,6 @@ const DISCOMFORT_AREAS = [
   { id: 'knee', label: ['Knee', 'Genou', 'الركبة'] as [string, string, string] },
   { id: 'elbow_wrist', label: ['Arm', 'Bras', 'الذراع'] as [string, string, string] },
   { id: 'hip', label: ['Hip', 'Hanche', 'الورك'] as [string, string, string] },
-];
-
-const RPE_LEVELS: Array<{
-  rpe: number;
-  rir: number;
-  label: [string, string, string];
-  color: string;
-}> = [
-  { rpe: 6, rir: 4, label: ['Easy', 'Facile', 'سهل'], color: '#30D158' },
-  { rpe: 7, rir: 3, label: ['Steady', 'Modéré', 'متوازن'], color: '#64D2FF' },
-  { rpe: 8, rir: 2, label: ['Hard', 'Dur', 'قوي'], color: '#0A84FF' },
-  { rpe: 9, rir: 1, label: ['Heavy', 'Intense', 'شديد'], color: '#FF9F0A' },
-  { rpe: 10, rir: 0, label: ['Max', 'Max', 'أقصى'], color: '#FF453A' },
 ];
 
 export function HomeTabScreen() {
@@ -90,15 +69,11 @@ export function HomeTabScreen() {
   const startEmpty = useWorkoutStore((s) => s.startEmpty);
   const openSheet = useWorkoutStore((s) => s.openSheet);
 
-  // Auto-saved Today adaptation controls (persisted in optimizerPrefs)
   const minutesCap = optimizerPrefs.sessionMinutes;
   const targetRpe = optimizerPrefs.targetRpe;
   const [bodyCheck, setBodyCheck] = useState<'good' | 'sore'>('good');
   const [soreArea, setSoreArea] = useState<string>('shoulder');
 
-  const activeRpeSpec = RPE_LEVELS.find((x) => x.rpe === targetRpe) ?? RPE_LEVELS[2];
-
-  // Upgraded dopaminergic Retest Modal state
   const [retestOpen, setRetestOpen] = useState(false);
   const [retestDate, setRetestDate] = useState(localTodayIso());
   const [retestNumeric, setRetestNumeric] = useState(0);
@@ -138,14 +113,13 @@ export function HomeTabScreen() {
         unit: res.unit,
         unitWeight,
         bodyWeightKg: bwKg,
-        derivation:
-          isLiftMetric(res.metricId)
-            ? {
-                formula: res.metricId === 'pullup_1rm' ? 'pullup_ratio_v1' : 'epley_ratio_v1',
-                inputs: [retestLoadKg, retestReps],
-                bodyWeightKg: bwKg,
-              }
-            : null,
+        derivation: isLiftMetric(res.metricId)
+          ? {
+              formula: res.metricId === 'pullup_1rm' ? 'pullup_ratio_v1' : 'epley_ratio_v1',
+              inputs: [retestLoadKg, retestReps],
+              bodyWeightKg: bwKg,
+            }
+          : null,
       });
       setCelebration({
         metricName: shortMetricName(res.metricId, res.metricName, l),
@@ -195,11 +169,7 @@ export function HomeTabScreen() {
 
   const protocol = useMemo(() => {
     const checkInputs = (metricsQuery.data?.items ?? [])
-      .filter(
-        (m) =>
-          m.currentValue !== null &&
-          typeof m.progress?.modelTopPercent === 'number'
-      )
+      .filter((m) => m.currentValue !== null && typeof m.progress?.modelTopPercent === 'number')
       .map((m) => ({
         metricId: m.id,
         value: m.currentValue!,
@@ -309,7 +279,7 @@ export function HomeTabScreen() {
                       : decision.affectedGoal.metric === 'dips'
                         ? 'ex_dips'
                         : decision.affectedGoal.metric === 'dead_hang'
-                          ? 'apk_dead_hang'
+                          ? 'ex_dead_hang'
                           : 'ex_push_ups',
             exerciseName: rec.exercise[localeIdx],
             equipment: rec.loadKg > 0 ? 'Barbell' : 'Bodyweight',
@@ -413,21 +383,10 @@ export function HomeTabScreen() {
         </Pressable>
       </View>
 
-      {/* Main Content */}
-      <View
-        style={
-          layout.isDesktop
-            ? { flexDirection: 'row', alignItems: 'flex-start', gap: 20 }
-            : { gap: 14 }
-        }
-      >
-        {/* Left Column: Standing + Today's Workout */}
+      <View style={layout.isDesktop ? { flexDirection: 'row', alignItems: 'flex-start', gap: 20 } : { gap: 14 }}>
         <View style={layout.isDesktop ? { flex: 1.3, gap: 14 } : { gap: 14 }}>
           {/* Standing Card */}
-          <AppCard
-            onPress={() => navigation.navigate('BottomNavTabs', { screen: 'RanksTab' })}
-            style={{ gap: 16 }}
-          >
+          <AppCard onPress={() => navigation.navigate('BottomNavTabs', { screen: 'RanksTab' })} style={{ gap: 16 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
               <PercentageBadge topPercent={overallPercent} size={76} showShine />
               <View style={{ flex: 1, gap: 4 }}>
@@ -441,7 +400,6 @@ export function HomeTabScreen() {
               <Ionicons name="chevron-forward" size={18} color={c.subText} />
             </View>
 
-            {/* 4 Tappable Axis Mini-Bars */}
             {top1 ? (
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {top1.areas.map((a) => {
@@ -456,41 +414,16 @@ export function HomeTabScreen() {
                           initialArea: a.area,
                         })
                       }
-                      style={{
-                        flex: 1,
-                        paddingVertical: 10,
-                        paddingHorizontal: 8,
-                        borderRadius: 12,
-                        backgroundColor: c.thirdBg,
-                        gap: 6,
-                      }}
+                      style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 12, backgroundColor: c.thirdBg, gap: 6 }}
                     >
                       <AppText size="xxsm" weight="semibold" tone="sub" numberOfLines={1}>
                         {a.meta.label[localeIdx]}
                       </AppText>
-                      <AppText
-                        size="sm"
-                        weight="black"
-                        tabular
-                        style={{ color: pct !== null ? spec.color : c.subText }}
-                      >
+                      <AppText size="sm" weight="black" tabular style={{ color: pct !== null ? spec.color : c.subText }}>
                         {spec.compactLabel}
                       </AppText>
-                      <View
-                        style={{
-                          height: 3,
-                          borderRadius: RADII.pill,
-                          backgroundColor: theme.dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <View
-                          style={{
-                            height: '100%',
-                            width: `${Math.round(spec.progress * 100)}%`,
-                            backgroundColor: spec.color,
-                          }}
-                        />
+                      <View style={{ height: 3, borderRadius: RADII.pill, backgroundColor: theme.dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+                        <View style={{ height: '100%', width: `${Math.round(spec.progress * 100)}%`, backgroundColor: spec.color }} />
                       </View>
                     </Pressable>
                   );
@@ -536,15 +469,10 @@ export function HomeTabScreen() {
                   backgroundColor: bodyCheck === 'sore' ? hexToRgba(c.warning, 0.2) : c.thirdBg,
                 }}
               >
-                <Ionicons
-                  name="bandage-outline"
-                  size={17}
-                  color={bodyCheck === 'sore' ? c.warning : c.subText}
-                />
+                <Ionicons name="bandage-outline" size={17} color={bodyCheck === 'sore' ? c.warning : c.subText} />
               </Pressable>
             </View>
 
-            {/* Compact Duration Pills */}
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {([20, 35, 50] as const).map((m) => {
                 const active = minutesCap === m;
@@ -587,11 +515,7 @@ export function HomeTabScreen() {
                         backgroundColor: active ? hexToRgba(c.warning, 0.22) : c.thirdBg,
                       }}
                     >
-                      <AppText
-                        size="xxsm"
-                        weight="bold"
-                        style={{ color: active ? c.warning : c.subText }}
-                      >
+                      <AppText size="xxsm" weight="bold" style={{ color: active ? c.warning : c.subText }}>
                         {l(...area.label)}
                       </AppText>
                     </Pressable>
@@ -601,11 +525,7 @@ export function HomeTabScreen() {
             ) : null}
 
             <AppButton
-              title={
-                session
-                  ? l('Resume', 'Reprendre', 'متابعة')
-                  : l('Start Workout', 'Commencer', 'ابدأ التمرين')
-              }
+              title={session ? l('Resume', 'Reprendre', 'متابعة') : l('Start Workout', 'Commencer', 'ابدأ التمرين')}
               variant={session ? 'check' : 'primary'}
               size="lg"
               fullWidth
@@ -614,18 +534,12 @@ export function HomeTabScreen() {
             />
 
             <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 18 }}>
-              <Pressable
-                onPress={() => navigation.navigate('CoachHub', { initialTab: 'protocol' })}
-                style={{ paddingVertical: 2 }}
-              >
+              <Pressable onPress={() => navigation.navigate('CoachHub', { initialTab: 'protocol' })} style={{ paddingVertical: 2 }}>
                 <AppText size="xsm" weight="bold" tone="constant">
                   {l('% Optimizer', 'Optimiseur %', 'محسّن %')}
                 </AppText>
               </Pressable>
-              <Pressable
-                onPress={() => navigation.navigate('WorkoutGenerator')}
-                style={{ paddingVertical: 2 }}
-              >
+              <Pressable onPress={() => navigation.navigate('WorkoutGenerator')} style={{ paddingVertical: 2 }}>
                 <AppText size="xsm" weight="semibold" tone="sub">
                   {l('Customize', 'Personnaliser', 'تخصيص')}
                 </AppText>
@@ -633,257 +547,53 @@ export function HomeTabScreen() {
             </View>
           </AppCard>
 
-          {/* Auto-Saved Daily % Protocol Check-Offs */}
-          {protocol.dailyActions.length > 0 ? (
-            <AppCard style={{ gap: 10 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <AppText size="sm" weight="bold">
-                  {l('Today’s % Protocol', 'Protocole % du jour', 'خطة اليوم %')}
-                </AppText>
-                <Pressable onPress={() => navigation.navigate('CoachHub', { initialTab: 'protocol' })}>
-                  <AppText size="xxsm" weight="bold" tone="constant" tabular>
-                    {protocol.successProbability}% {l('prob.', 'prob.', 'احتمال')}
-                  </AppText>
-                </Pressable>
-              </View>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {protocol.dailyActions.map((act) => {
-                  const done = completedDailyIds.includes(act.id);
-                  return (
-                    <Pressable
-                      key={act.id}
-                      onPress={() => {
-                        impactLight();
-                        playSound(done ? 'tick' : 'set_complete_1', 0.35);
-                        toggleDailyProtocolItem(todayIso, act.id);
-                      }}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 6,
-                        paddingHorizontal: 11,
-                        paddingVertical: 7,
-                        borderRadius: RADII.pill,
-                        backgroundColor: done ? hexToRgba(c.check, 0.18) : c.thirdBg,
-                        borderWidth: 1,
-                        borderColor: done ? hexToRgba(c.check, 0.45) : 'transparent',
-                      }}
-                    >
-                      <Ionicons
-                        name={done ? 'checkmark-circle' : 'ellipse-outline'}
-                        size={14}
-                        color={done ? c.check : c.subText}
-                      />
-                      <AppText
-                        size="xxsm"
-                        weight="bold"
-                        style={{ color: done ? c.check : c.text }}
-                      >
-                        {act.label}
-                      </AppText>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </AppCard>
-          ) : null}
+          <ProtocolActionList
+            dailyActions={protocol.dailyActions}
+            completedIds={completedDailyIds}
+            successProbability={protocol.successProbability}
+            onToggleItem={(itemId) => toggleDailyProtocolItem(todayIso, itemId)}
+            onOpenCoach={() => navigation.navigate('CoachHub', { initialTab: 'protocol' })}
+            l={l}
+          />
         </View>
 
-        {/* Right Column: Standalone Effort (RPE) Block + Single-Row Retest Nudge */}
         <View style={layout.isDesktop ? { flex: 1, gap: 14 } : { gap: 14 }}>
-          {/* Standalone Effort / RPE Block (explicit user request #3) */}
-          <AppCard style={{ gap: 12 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <AppText size="md" weight="bold">
-                {l('Effort Target', 'Intensité', 'الجهد')}
-              </AppText>
-              <View
-                style={{
-                  paddingHorizontal: 11,
-                  paddingVertical: 4,
-                  borderRadius: RADII.pill,
-                  backgroundColor: hexToRgba(activeRpeSpec.color, 0.16),
-                  borderWidth: 1,
-                  borderColor: hexToRgba(activeRpeSpec.color, 0.35),
-                }}
-              >
-                <AppText size="xsm" weight="black" style={{ color: activeRpeSpec.color }} tabular>
-                  RPE {activeRpeSpec.rpe} · {activeRpeSpec.rir} RIR · {l(...activeRpeSpec.label)}
-                </AppText>
-              </View>
-            </View>
+          <TodayReadinessBar
+            targetRpe={targetRpe}
+            onSelectRpe={(rpe) => patchOptimizerPrefs({ targetRpe: rpe })}
+            l={l}
+          />
 
-            <View style={{ flexDirection: 'row', gap: 6 }}>
-              {RPE_LEVELS.map((lvl) => {
-                const active = lvl.rpe === targetRpe;
-                return (
-                  <Pressable
-                    key={lvl.rpe}
-                    onPress={() => {
-                      selectionHaptic();
-                      playSound('ruler_tick', 0.38);
-                      patchOptimizerPrefs({ targetRpe: lvl.rpe });
-                    }}
-                    style={{
-                      flex: 1,
-                      paddingVertical: 12,
-                      borderRadius: 12,
-                      alignItems: 'center',
-                      gap: 4,
-                      backgroundColor: active ? hexToRgba(lvl.color, 0.2) : c.thirdBg,
-                      borderWidth: 1.5,
-                      borderColor: active ? lvl.color : 'transparent',
-                    }}
-                  >
-                    <AppText
-                      size="md"
-                      weight="black"
-                      tabular
-                      style={{ color: active ? lvl.color : c.text }}
-                    >
-                      {lvl.rpe}
-                    </AppText>
-                    <View
-                      style={{
-                        width: 18,
-                        height: 3,
-                        borderRadius: 2,
-                        backgroundColor: active ? lvl.color : hexToRgba(lvl.color, 0.35),
-                      }}
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-          </AppCard>
-
-          {/* Compact Single-Row Benchmark / Retest Nudge */}
-          <AppCard
-            onPress={retestPrompt ? openRetestModal : () => navigation.navigate('BenchmarkLab')}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              paddingVertical: 14,
-              borderColor: retestPrompt?.due ? hexToRgba(c.check, 0.45) : undefined,
+          <RetestPromptModal
+            retestPrompt={retestPrompt}
+            retestOpen={retestOpen}
+            onOpenModal={openRetestModal}
+            onOpenLab={() => navigation.navigate('BenchmarkLab')}
+            onCloseModal={() => setRetestOpen(false)}
+            retestDate={retestDate}
+            onChangeDate={setRetestDate}
+            retestEngineValue={retestEngineValue}
+            engineProfile={engineProfile}
+            unitWeight={unitWeight}
+            bwKg={bwKg}
+            retestLoadKg={retestLoadKg}
+            retestReps={retestReps}
+            retestNumeric={retestNumeric}
+            onChangeLift={(nextKg, nextReps) => {
+              setRetestLoadKg(nextKg);
+              setRetestReps(nextReps);
             }}
-          >
-            <View style={{ flex: 1, gap: 2 }}>
-              <AppText size="md" weight="bold" numberOfLines={1}>
-                {retestPrompt
-                  ? shortMetricName(retestPrompt.metricId, retestPrompt.metricName, l)
-                  : l('Benchmarks', 'Tests', 'الاختبارات')}
-              </AppText>
-              {retestPrompt ? (
-                <AppText size="xsm" tone="sub" tabular>
-                  {formatHumanBenchmarkValue({
-                    metricId: retestPrompt.metricId,
-                    value: retestPrompt.lastValue,
-                    unit: retestPrompt.unit,
-                    unitWeight,
-                    bodyWeightKg: retestPrompt.bodyWeightKg || bwKg,
-                    derivation: retestPrompt.derivation,
-                  })}{' '}
-                  · {retestPrompt.daysSince}d
-                </AppText>
-              ) : null}
-            </View>
-
-            <View
-              style={{
-                paddingHorizontal: 12,
-                paddingVertical: 6,
-                borderRadius: RADII.pill,
-                backgroundColor: retestPrompt?.due ? hexToRgba(c.check, 0.16) : c.thirdBg,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-              }}
-            >
-              <AppText
-                size="xsm"
-                weight="bold"
-                style={{ color: retestPrompt?.due ? c.check : c.constant }}
-              >
-                {retestPrompt ? l('Retest', 'Re-tester', 'إعادة') : l('Test', 'Tester', 'اختبر')}
-              </AppText>
-              <Ionicons
-                name="chevron-forward"
-                size={14}
-                color={retestPrompt?.due ? c.check : c.constant}
-              />
-            </View>
-          </AppCard>
+            onChangeNumeric={setRetestNumeric}
+            onQuickEditBodyweight={(nextBwKg) => {
+              updateUser({ bodyweightKg: nextBwKg });
+              updateBwMutation.mutate({ bodyweightKg: nextBwKg });
+            }}
+            onSave={handleSaveRetest}
+            saving={logRetest.isPending}
+            l={l}
+          />
         </View>
       </View>
-
-      {/* Upgraded Dopaminergic Retest Modal */}
-      <AppModal
-        visible={retestOpen}
-        onClose={() => setRetestOpen(false)}
-        title={retestPrompt ? shortMetricName(retestPrompt.metricId, retestPrompt.metricName, l) : undefined}
-      >
-        {retestPrompt ? (
-          <View style={{ gap: 14 }}>
-            <LiveRankPreviewHeader
-              metricId={retestPrompt.metricId}
-              value={retestEngineValue}
-              profile={engineProfile}
-              unit={retestPrompt.unit}
-              unitWeight={unitWeight}
-              currentLoadKg={isLiftMetric(retestPrompt.metricId) ? retestLoadKg : undefined}
-              currentReps={isLiftMetric(retestPrompt.metricId) ? retestReps : undefined}
-            />
-
-            {isLiftMetric(retestPrompt.metricId) ? (
-              <WeightRepsInput
-                loadKg={retestLoadKg}
-                reps={retestReps}
-                bodyWeightKg={bwKg}
-                unitWeight={unitWeight}
-                isAddedWeight={retestPrompt.metricId === 'pullup_1rm'}
-                onChange={(nextKg, nextReps) => {
-                  setRetestLoadKg(nextKg);
-                  setRetestReps(nextReps);
-                }}
-                onQuickEditBodyweight={(nextBwKg) => {
-                  updateUser({ bodyweightKg: nextBwKg });
-                  updateBwMutation.mutate({ bodyweightKg: nextBwKg });
-                }}
-              />
-            ) : isRepsMetric(retestPrompt.metricId) ? (
-              <RepsCounterInput value={Math.round(retestNumeric)} onChange={setRetestNumeric} />
-            ) : isTimedMetric(retestPrompt.metricId) ? (
-              <TimedPerformanceInput
-                metricId={retestPrompt.metricId as 'dead_hang' | 'sprint_400m' | 'run_5k'}
-                value={retestNumeric}
-                onChange={setRetestNumeric}
-              />
-            ) : (
-              <HapticRulerInput
-                value={retestNumeric}
-                min={0}
-                max={120}
-                step={retestPrompt.metricId === 'broad_jump' ? 0.05 : 1}
-                unit={retestPrompt.unit}
-                onChange={setRetestNumeric}
-              />
-            )}
-
-            <AppleDatePickerField value={retestDate} onChange={setRetestDate} />
-
-            <AppButton
-              title={l('Save', 'Enregistrer', 'حفظ')}
-              size="lg"
-              loading={logRetest.isPending}
-              onPress={handleSaveRetest}
-              fullWidth
-              pill
-            />
-          </View>
-        ) : null}
-      </AppModal>
 
       <RankUpCinematicModal
         visible={Boolean(celebration)}

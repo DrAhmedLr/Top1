@@ -1,6 +1,5 @@
 'use client';
 import {useMemo,useState} from 'react';
-import Link from 'next/link';
 import {activeMetrics,maintenanceTargets,type Demographics,type Metric} from '@/lib/registry';
 import {metricSpectrum,referenceSpectrum} from '@/lib/adminMetricSpectrum';
 import {challengeStanding} from '@/lib/challengeProgress';
@@ -26,7 +25,6 @@ function LearningGuide() {
       <div><dt>From observed deadlines</dt><dd>The original prediction stays dated. On-time tests establish outcomes. A missing final test leaves the result unknown. For shared goals, the Goals report compares predictions with measured success by metric, model and adherence.</dd></div>
       <div><dt>When pooled results change a forecast</dt><dd>Each matching chronological group needs at least 70% observed follow-up and 20 independent, fully adherent participants. The correction is capped at 15 percentage points and must improve the later group’s Brier score by at least 0.002. Lower Brier scores indicate smaller probability errors.</dd></div>
     </dl><p>IP and time on screen belong to optional customer journey analytics. The forecast uses measurements, training records and the plan.</p>
-    <Link className={s.appLink} prefetch={false} href="/admin?tab=goals">Open goal outcomes →</Link>
   </section>;
 }
 
