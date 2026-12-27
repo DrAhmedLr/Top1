@@ -1,19 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { motion } from 'motion/react';
-import { EVENT_CONFIG, type OutdoorMetricId } from '@/lib/eventConfig';
+import { EVENT_CONFIG } from '@/lib/eventConfig';
 import type { EventCopy } from '@/lib/eventCopy';
-import ChronographDial from './ChronographDial';
 import s from './event.module.css';
 
 interface HeroSectionProps {
   copy: EventCopy;
   applicantCount: number;
-  acceptedCount: number;
-  activeStationId: OutdoorMetricId;
-  onSelectStation: (id: OutdoorMetricId) => void;
 }
 
 interface TimeParts {
@@ -43,13 +38,7 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-export default function HeroSection({
-  copy,
-  applicantCount,
-  acceptedCount,
-  activeStationId,
-  onSelectStation,
-}: HeroSectionProps) {
+export default function HeroSection({ copy, applicantCount }: HeroSectionProps) {
   const targetMs = Date.parse(EVENT_CONFIG.isoStart);
   const [countdown, setCountdown] = useState<TimeParts | null>(null);
 
@@ -61,124 +50,97 @@ export default function HeroSection({
     return () => window.clearInterval(id);
   }, [targetMs]);
 
-  const acceptedPct = Math.min(100, Math.round((acceptedCount / EVENT_CONFIG.cap) * 100));
-
   return (
     <section className={s.hero}>
-      <div className={`${s.container} ${s.heroGrid}`}>
-        <div className={s.heroCopy}>
+      <div className={s.heroMedia} aria-hidden="true">
+        <img
+          src="/images/challenge-hero.webp"
+          alt=""
+          className={s.heroImg}
+          fetchPriority="high"
+        />
+        <div className={s.heroScrim} />
+      </div>
+
+      <div className={s.container}>
+        <div className={s.heroContent}>
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-            className={s.heroMetaLine}
+            className={s.heroMeta}
           >
-            <span className={s.heroMetaPlace}>{copy.heroLocation}</span>
-            <span className={s.mono}>{copy.heroDate}</span>
+            <span className={s.liveDot} aria-hidden="true" />
+            <span>{copy.heroMeta}</span>
           </motion.div>
 
           <motion.h1
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.6, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
             className={s.heroTitle}
           >
             {copy.heroTitle}
           </motion.h1>
 
           <motion.p
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.55, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
             className={s.heroLead}
           >
             {copy.heroLead}
           </motion.p>
 
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className={s.heroActions}
+            transition={{ duration: 0.5, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className={s.heroActionRow}
           >
             <a href="#apply" className={s.primaryBtn}>
               {copy.heroCta}
             </a>
-            <Link href="/login" className={s.secondaryBtn}>
-              {copy.heroSecondary}
-            </Link>
+            <span className={s.heroScarcity}>
+              {applicantCount >= 15
+                ? `${applicantCount} ${copy.appliedCountSuffix} · ${copy.heroScarcity}`
+                : copy.heroScarcity}
+            </span>
           </motion.div>
 
-          <div className={s.telemetryRow}>
+          <div className={s.heroCountdownBar}>
             {countdown && countdown.started ? (
-              <div className={s.countdownCell}>
-                <span className={`${s.countdownValue} ${s.mono}`}>08:00</span>
-                <span className={s.countdownLabel}>{copy.eventLiveLabel}</span>
-              </div>
+              <span className={`${s.countdownVal} ${s.mono}`}>{copy.eventLiveLabel}</span>
             ) : (
               <div className={s.countdown} aria-live="off">
-                <div className={s.countdownCell}>
-                  <span className={`${s.countdownValue} ${s.mono}`}>
+                <div className={s.countdownItem}>
+                  <span className={`${s.countdownVal} ${s.mono}`}>
                     {countdown ? pad2(countdown.days) : '--'}
                   </span>
-                  <span className={s.countdownLabel}>{copy.countdownLabels.days}</span>
+                  <span className={s.countdownUnit}>{copy.countdownLabels.days}</span>
                 </div>
-                <div className={s.countdownCell}>
-                  <span className={`${s.countdownValue} ${s.mono}`}>
+                <div className={s.countdownItem}>
+                  <span className={`${s.countdownVal} ${s.mono}`}>
                     {countdown ? pad2(countdown.hours) : '--'}
                   </span>
-                  <span className={s.countdownLabel}>{copy.countdownLabels.hours}</span>
+                  <span className={s.countdownUnit}>{copy.countdownLabels.hours}</span>
                 </div>
-                <div className={s.countdownCell}>
-                  <span className={`${s.countdownValue} ${s.mono}`}>
+                <div className={s.countdownItem}>
+                  <span className={`${s.countdownVal} ${s.mono}`}>
                     {countdown ? pad2(countdown.minutes) : '--'}
                   </span>
-                  <span className={s.countdownLabel}>{copy.countdownLabels.minutes}</span>
+                  <span className={s.countdownUnit}>{copy.countdownLabels.minutes}</span>
                 </div>
-                <div className={s.countdownCell}>
-                  <span className={`${s.countdownValue} ${s.mono}`}>
+                <div className={s.countdownItem}>
+                  <span className={`${s.countdownVal} ${s.mono}`}>
                     {countdown ? pad2(countdown.seconds) : '--'}
                   </span>
-                  <span className={s.countdownLabel}>{copy.countdownLabels.seconds}</span>
+                  <span className={s.countdownUnit}>{copy.countdownLabels.seconds}</span>
                 </div>
               </div>
             )}
-
-            <div className={s.capacityBlock}>
-              <div className={s.capacityText}>
-                <span>{copy.capacityLabel}</span>
-                <strong className={s.mono}>
-                  {acceptedCount}/{EVENT_CONFIG.cap}
-                </strong>
-              </div>
-              <div className={s.capacityTrack}>
-                <motion.div
-                  className={s.capacityFill}
-                  initial={{ width: 0 }}
-                  animate={{ width: `${Math.max(acceptedPct, applicantCount > 0 ? 6 : 2)}%` }}
-                  transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-                />
-              </div>
-              <span className={s.capacityText}>
-                <span>
-                  <strong className={s.mono}>{applicantCount}</strong> {copy.appliedSuffix}
-                </span>
-              </span>
-            </div>
           </div>
         </div>
-
-        <motion.div
-          initial={{ opacity: 0, scale: 0.94 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.7, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <ChronographDial
-            activeId={activeStationId}
-            onSelect={onSelectStation}
-            copy={copy}
-          />
-        </motion.div>
       </div>
     </section>
   );

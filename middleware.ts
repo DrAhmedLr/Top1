@@ -93,5 +93,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|_expo|assets|media|icons|manifest\\.webmanifest|sw\\.js|offline\\.html|api/app-shell|\\.well-known|favicon.ico|robots.txt|sitemap.xml).*)'],
+  matcher: ['/((?!_next/static|_next/image|_expo|assets|media|icons|images|manifest\\.webmanifest|sw\\.js|offline\\.html|api/app-shell|\\.well-known|favicon.ico|robots.txt|sitemap.xml).*)'],
 };
