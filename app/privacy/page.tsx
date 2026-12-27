@@ -53,6 +53,13 @@ export default async function Privacy() {
       </section>
 
       <section className="card">
+        <h2>{tr('TOP1 Challenge waitlist & filmed events')}</h2>
+        <p>
+          {tr('When you apply for a live TOP1 Challenge edition, we collect your name, email, phone/WhatsApp number, city, optional Instagram handle, discipline, age, bodyweight, self-reported benchmark stats, and optional notes. This data is used solely for manual athlete selection, event check-in, and sending your personal single-use invite link via WhatsApp or email. Explicit filming consent is collected before submission for live event video and photo production.')}
+        </p>
+      </section>
+
+      <section className="card">
         <h2>{tr('Optional anonymous funnel analytics')}</h2>
         <p>
           {tr('Product improvement analytics are strictly opt-in and pseudonymous. When enabled, TOP1% records only journey step milestones (landing, first result, signup, workout completion, retest), onboarding variant, client surface, and local date — never email addresses, notes, bodyweight, or raw measurements. You can withdraw consent and delete your anonymous event history at any time in Profile settings.')}

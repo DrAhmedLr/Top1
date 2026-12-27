@@ -12,7 +12,7 @@
 .top {justify-content:space-between; height:72px}
 .brand {gap:13px}
 .brand>b {font-weight:850; font-size:22px; font-style:italic; letter-spacing:-.07em; line-height:1}
-.brand>b>span {color:#c42d39}
+.brand>b>span {color:#0A84FF}
 .brand>i {height:19px; width:1px; background:var(--admin-line)}
 .brand>span {color:var(--admin-dim); font-weight:600}
 .appLink,.back {gap:5px; font-size:13px; font-weight:600}

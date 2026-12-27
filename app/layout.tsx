@@ -1,13 +1,34 @@
 import type { Metadata } from 'next';
+import { Figtree, IBM_Plex_Mono, Noto_Sans_Arabic } from 'next/font/google';
 import './globals.css';
 import LocaleProvider from '@/components/providers/LocaleProvider';
 import { getTranslations } from '@/lib/localeServer';
 import { localeDirection } from '@/lib/i18n';
 
+const figtree = Figtree({
+  subsets: ['latin'],
+  variable: '--font-display',
+  display: 'swap',
+});
+
+const plexMono = IBM_Plex_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+  variable: '--font-mono',
+  display: 'swap',
+});
+
+const notoArabic = Noto_Sans_Arabic({
+  subsets: ['arabic'],
+  variable: '--font-arabic',
+  display: 'swap',
+});
+
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
-  title: 'TOP1 · Upgrade Your Top %',
-  description: 'Measure your exact Top %, map your muscles, and get your highest-probability upgrade protocol.',
+  title: 'TOP1 Challenge · Ain Diab, Casablanca · Jan 3, 2027',
+  description:
+    'Fifty athletes. Seven outdoor calisthenics, bodyweight, and sprint benchmarks. Filmed live in Ain Diab, Casablanca on Sunday, Jan 3, 2027 at 08:00.',
   metadataBase: new URL('https://top1.fit'),
   manifest: '/manifest.webmanifest',
   appleWebApp: {
@@ -20,8 +41,9 @@ export const metadata: Metadata = {
   },
   alternates: { canonical: '/' },
   openGraph: {
-    title: 'TOP1 · Upgrade Your Top %',
-    description: 'Measure your exact Top %, map your muscles, and get your highest-probability upgrade protocol.',
+    title: 'TOP1 Challenge · Ain Diab, Casablanca · Jan 3, 2027',
+    description:
+      'Fifty athletes. Seven outdoor calisthenics, bodyweight, and sprint benchmarks. Filmed live in Ain Diab, Casablanca.',
     url: '/',
     images: [{ url: '/api/og', width: 1200, height: 630 }],
   },
@@ -30,8 +52,9 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const { locale, preference } = await getTranslations();
+  const fontVars = `${figtree.variable} ${plexMono.variable} ${notoArabic.variable}`;
   return (
-    <html lang={locale} dir={localeDirection(locale)}>
+    <html lang={locale} dir={localeDirection(locale)} className={fontVars}>
       <body>
         <LocaleProvider initialLocale={locale} initialPreference={preference}>
           {children}

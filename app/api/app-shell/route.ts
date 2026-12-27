@@ -1,6 +1,43 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
+import { sessions } from '@/apps/mobile/server/src/db/schema';
+import { hashToken } from '@/apps/mobile/server/src/lib/auth';
+import { getMobileDb } from '@/lib/mobileDb';
 import { appShellContentSecurityPolicy } from '@/lib/securityHeaders';
+
+const PUBLIC_APP_SHELL_PATHS = new Set(['/new-password', '/forgot-password', '/ResetPassword']);
+
+function readCookie(request: Request, name: string): string | undefined {
+  const header = request.headers.get('cookie');
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const [rawKey, ...rest] = part.split('=');
+    if (rawKey?.trim() === name) {
+      return decodeURIComponent(rest.join('=').trim());
+    }
+  }
+  return undefined;
+}
+
+function redirectToLogin(request: Request, nextPath: string): Response {
+  const url = new URL('/login', request.url);
+  if (nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//')) {
+    url.searchParams.set('next', nextPath);
+  }
+  const isSecure =
+    process.env.NODE_ENV === 'production' ||
+    process.env.VERCEL === '1' ||
+    request.url.startsWith('https://');
+  const secureFlag = isSecure ? '; Secure' : '';
+  const headers = new Headers({
+    Location: url.toString(),
+    'Cache-Control': 'private, no-store',
+  });
+  headers.append('Set-Cookie', `top1_refresh=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`);
+  headers.append('Set-Cookie', `top1_refresh=; HttpOnly; SameSite=Lax; Path=/api/trpc; Max-Age=0${secureFlag}`);
+  return new Response(null, { status: 307, headers });
+}
 
 interface AppManifest {
   css: string;
@@ -29,6 +66,30 @@ const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://top1.fit').replac
  * and an instant branded loading shell.
  */
 export async function GET(request: Request) {
+  const originalPath = request.headers.get('x-top1-original-path') || '/home';
+  if (!PUBLIC_APP_SHELL_PATHS.has(originalPath)) {
+    const rawRefresh = readCookie(request, 'top1_refresh');
+    if (!rawRefresh) {
+      return redirectToLogin(request, originalPath);
+    }
+    try {
+      const db = await getMobileDb();
+      const [row] = await db
+        .select({
+          revokedAt: sessions.revokedAt,
+          expiresAt: sessions.expiresAt,
+        })
+        .from(sessions)
+        .where(eq(sessions.refreshTokenHash, hashToken(rawRefresh)))
+        .limit(1);
+      if (!row || row.revokedAt || Date.parse(row.expiresAt) <= Date.now()) {
+        return redirectToLogin(request, originalPath);
+      }
+    } catch {
+      return redirectToLogin(request, originalPath);
+    }
+  }
+
   // Always mint a fresh cryptographic nonce server-side; never trust incoming headers.
   const nonce = crypto.randomUUID();
   const { css, js } = loadAppManifest();

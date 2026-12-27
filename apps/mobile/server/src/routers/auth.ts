@@ -37,6 +37,14 @@ export { serializeUser };
 
 export const authRouter = router({
   signUp: publicProcedure.input(signUpInputSchema).mutation(async ({ ctx, input }) => {
+    const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+    if (isProd && process.env.TOP1_OPEN_SIGNUP !== 'true') {
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message: 'TOP1.Fit is currently invitation-only. Apply for the waitlist at top1.fit.',
+      });
+    }
+
     await enforceRateLimit(ctx.db, {
       scope: 'auth.signUp.ip',
       identifier: ctx.clientIp ?? 'unknown',

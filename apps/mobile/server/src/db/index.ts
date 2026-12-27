@@ -322,6 +322,34 @@ const DDL_STATEMENTS = [
     reached INTEGER,
     created_at TEXT NOT NULL
   );`,
+  `CREATE TABLE IF NOT EXISTS waitlist_entries (
+    id TEXT PRIMARY KEY,
+    event_slug TEXT NOT NULL DEFAULT 'casablanca-01',
+    full_name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    city TEXT NOT NULL DEFAULT 'Casablanca',
+    instagram TEXT NOT NULL DEFAULT '',
+    discipline TEXT NOT NULL DEFAULT 'hybrid',
+    experience_level TEXT NOT NULL DEFAULT 'intermediate',
+    sex TEXT NOT NULL DEFAULT 'male',
+    age INTEGER NOT NULL DEFAULT 24,
+    bodyweight_kg REAL NOT NULL DEFAULT 75,
+    benchmarks_json TEXT NOT NULL DEFAULT '{}',
+    estimated_top_percent REAL,
+    estimated_tier TEXT NOT NULL DEFAULT 'Unranked',
+    filming_consent INTEGER NOT NULL DEFAULT 1,
+    can_attend_sunday INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    invite_token_hash TEXT UNIQUE,
+    invite_expires_at TEXT,
+    invite_used_at TEXT,
+    invited_by_user_id TEXT,
+    accepted_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );`,
 ];
 
 const MIGRATION_002_COLUMNS = [
@@ -378,7 +406,40 @@ const MIGRATION_004_SECURITY_AND_CLEANUP = [
   `CREATE INDEX IF NOT EXISTS idx_forecasts_issued ON prospective_goal_forecasts(issued_at DESC);`,
 ];
 
-export const LATEST_SCHEMA_VERSION = '004_security_and_cleanup';
+const MIGRATION_005_WAITLIST_AND_INVITES = [
+  `CREATE TABLE IF NOT EXISTS waitlist_entries (
+    id TEXT PRIMARY KEY,
+    event_slug TEXT NOT NULL DEFAULT 'casablanca-01',
+    full_name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    city TEXT NOT NULL DEFAULT 'Casablanca',
+    instagram TEXT NOT NULL DEFAULT '',
+    discipline TEXT NOT NULL DEFAULT 'hybrid',
+    experience_level TEXT NOT NULL DEFAULT 'intermediate',
+    sex TEXT NOT NULL DEFAULT 'male',
+    age INTEGER NOT NULL DEFAULT 24,
+    bodyweight_kg REAL NOT NULL DEFAULT 75,
+    benchmarks_json TEXT NOT NULL DEFAULT '{}',
+    estimated_top_percent REAL,
+    estimated_tier TEXT NOT NULL DEFAULT 'Unranked',
+    filming_consent INTEGER NOT NULL DEFAULT 1,
+    can_attend_sunday INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    invite_token_hash TEXT UNIQUE,
+    invite_expires_at TEXT,
+    invite_used_at TEXT,
+    invited_by_user_id TEXT,
+    accepted_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_waitlist_event_email ON waitlist_entries(event_slug, email);`,
+  `CREATE INDEX IF NOT EXISTS idx_waitlist_status ON waitlist_entries(event_slug, status, created_at);`,
+];
+
+export const LATEST_SCHEMA_VERSION = '005_waitlist_and_invites';
 
 function isExpectedDuplicateColumnError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error ?? '');
@@ -451,6 +512,17 @@ export async function runMigrations(client: Client): Promise<void> {
     await client.execute({
       sql: `INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?);`,
       args: ['004_security_and_cleanup', now],
+    });
+  }
+
+  if (!applied.has('005_waitlist_and_invites')) {
+    await client.batch(
+      MIGRATION_005_WAITLIST_AND_INVITES.map((sql) => ({ sql, args: [] })),
+      'write'
+    );
+    await client.execute({
+      sql: `INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?);`,
+      args: ['005_waitlist_and_invites', now],
     });
   }
 }
