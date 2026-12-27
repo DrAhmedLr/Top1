@@ -28,7 +28,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'TOP1 Challenge · Ain Diab, Casablanca · Jan 3, 2027',
   description:
-    'Fifty athletes. Seven outdoor calisthenics, bodyweight, and sprint benchmarks. Filmed live in Ain Diab, Casablanca on Sunday, Jan 3, 2027 at 08:00.',
+    'Fifty men. Five calisthenics park stations, 400m sprint heats, and a Top 3 finale. Free Edition 01 filmed live in Ain Diab, Casablanca on Sunday, Jan 3, 2027 at 08:00.',
   metadataBase: new URL('https://top1.fit'),
   manifest: '/manifest.webmanifest',
   appleWebApp: {
@@ -43,7 +43,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'TOP1 Challenge · Ain Diab, Casablanca · Jan 3, 2027',
     description:
-      'Fifty athletes. Seven outdoor calisthenics, bodyweight, and sprint benchmarks. Filmed live in Ain Diab, Casablanca.',
+      'Fifty men. Five calisthenics park stations, 400m sprint heats, and a Top 3 finale. Free Edition 01 filmed live in Ain Diab, Casablanca on Sunday, Jan 3, 2027 at 08:00.',
     url: '/',
     images: [{ url: '/api/og', width: 1200, height: 630 }],
   },

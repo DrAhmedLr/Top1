@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  EDITION_01_STATIONS,
   EVENT_CONFIG,
   EVENT_LEADERS,
   EVENT_SPONSORS,
   OUTDOOR_STATIONS,
+  maleTop1Target,
   stationThresholdReadings,
 } from './eventConfig';
 import { normalizePhoneForWhatsApp, scoreOutdoorApplication } from './eventScoring';
@@ -69,4 +71,18 @@ test('normalizePhoneForWhatsApp formats Moroccan and international phone numbers
   assert.equal(normalizePhoneForWhatsApp('+212 6 12 34 56 78'), '212612345678');
   assert.equal(normalizePhoneForWhatsApp('0033 6 12 34 56 78'), '33612345678');
   assert.equal(normalizePhoneForWhatsApp('+1 (415) 555-0199'), '14155550199');
+});
+
+test('EDITION_01_STATIONS matches the live Sunday circuit order with formatted male Top 1% targets', () => {
+  assert.deepEqual(
+    EDITION_01_STATIONS.map((s) => s.id),
+    ['pullups', 'dips', 'pushups', 'dead_hang', 'broad_jump', 'sprint_400m'],
+  );
+  for (const station of EDITION_01_STATIONS) {
+    const target = maleTop1Target(station.id);
+    assert.ok(target && target !== '—', `expected formatted target for ${station.id}`);
+  }
+  assert.match(maleTop1Target('sprint_400m'), /^\d+s$/);
+  assert.match(maleTop1Target('broad_jump'), /^\d+\.\d{2}m$/);
+  assert.match(maleTop1Target('dead_hang'), /^\d+s$/);
 });
