@@ -148,6 +148,23 @@ export const OUTDOOR_STATION_MAP = new Map<OutdoorMetricId, OutdoorStation>(
   OUTDOOR_STATIONS.map((s) => [s.id, s]),
 );
 
+export const EDITION_01_STATION_IDS = [
+  'pullups',
+  'dips',
+  'pushups',
+  'dead_hang',
+  'broad_jump',
+  'sprint_400m',
+] as const satisfies readonly OutdoorMetricId[];
+
+export const EDITION_01_STATIONS: readonly OutdoorStation[] = EDITION_01_STATION_IDS.map((id) => {
+  const station = OUTDOOR_STATION_MAP.get(id);
+  if (!station) {
+    throw new Error(`Missing Edition 01 station: ${id}`);
+  }
+  return station;
+});
+
 /**
  * Invert PERFORMANCE_RULES anchors to compute exact benchmark readings for
  * Top 20%, Top 10%, Top 5%, and Top 1% for a reference athlete profile.
@@ -201,4 +218,9 @@ export function formatStationValue(id: OutdoorMetricId, value: number): string {
     return `${mins}:${String(secs).padStart(2, '0')}`;
   }
   return `${Math.round(value)}`;
+}
+
+export function maleTop1Target(id: OutdoorMetricId): string {
+  const top1 = stationThresholdReadings(id, 'male').find((r) => r.topPercent === 1);
+  return top1 ? formatStationValue(id, top1.value) : '—';
 }

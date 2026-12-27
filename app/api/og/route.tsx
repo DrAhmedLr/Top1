@@ -42,13 +42,13 @@ export async function GET() {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 820 }}>
             <span style={{ fontSize: 22, color: '#0A84FF', fontWeight: 700 }}>
-              Sunday, Jan 3, 2027 · 08:00 · 50 athletes max
+              Sunday, Jan 3, 2027 · 08:00 · 50 men · Free Edition 01
             </span>
             <span style={{ fontSize: 68, fontWeight: 800, letterSpacing: -2.6, lineHeight: 1.02 }}>
               Find out who is actually Top 1.
             </span>
             <span style={{ fontSize: 24, color: '#8E97A8', lineHeight: 1.4 }}>
-              Seven outdoor calisthenics, bodyweight &amp; sprint benchmarks. Filmed live in Ain Diab.
+              Five park stations, 400m sprint heats &amp; podium prizes. Filmed live in Ain Diab.
             </span>
           </div>
 
