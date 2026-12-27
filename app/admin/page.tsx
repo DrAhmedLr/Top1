@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import AlgorithmExplorer from './AlgorithmExplorer';
 import AdminSignOutButton from './AdminSignOutButton';
 import ExpoFunnelPanel from './ExpoFunnelPanel';
+import WaitlistPanel from './WaitlistPanel';
 import { loadExpoFunnelSummary } from '@/lib/expoFunnel';
 import { getOperator } from './access';
 import s from './page.module.css';
@@ -48,7 +49,24 @@ function SlidersIcon() {
   );
 }
 
+function UsersIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+
 const tabs = [
+  {
+    id: 'waitlist',
+    title: 'Waitlist & invites',
+    icon: UsersIcon,
+    description: 'TOP1 Challenge Edition 01 (Ain Diab, 50 athletes): review applicants, accept manually, and send invites.',
+  },
   {
     id: 'expo',
     title: 'Expo funnel & cron',
@@ -67,11 +85,12 @@ type Tab = (typeof tabs)[number]['id'];
 
 function viewUrl(tab: Tab, days: number) {
   const params = new URLSearchParams({ tab });
-  if (tab !== 'algorithms') params.set('days', String(days));
+  if (tab === 'expo') params.set('days', String(days));
   return '/admin?' + params.toString();
 }
 
 async function Report({ tab, days }: { tab: Tab; days: number }) {
+  if (tab === 'waitlist') return <WaitlistPanel />;
   if (tab === 'algorithms') return <AlgorithmExplorer />;
   try {
     const summary = await loadExpoFunnelSummary(days);
@@ -135,7 +154,7 @@ export default async function AdminPage({
           <h1>{active.title}</h1>
           <p>{active.description}</p>
         </div>
-        {active.id !== 'algorithms' && (
+        {active.id === 'expo' && (
           <nav aria-label="Reporting period" className={s.period}>
             {[7, 30, 90].map((d) => (
               <Link prefetch={false} key={d} href={viewUrl(active.id, d)} aria-current={d === days ? 'page' : undefined}>

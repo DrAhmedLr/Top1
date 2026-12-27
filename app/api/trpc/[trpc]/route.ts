@@ -33,15 +33,20 @@ function readCookie(request: Request, name: string): string | undefined {
   return undefined;
 }
 
-function buildRefreshSetCookie(token: string | null, isHttps: boolean): string {
+function buildRefreshSetCookies(token: string | null, isHttps: boolean): string[] {
   const secure =
     isHttps || process.env.NODE_ENV === 'production' || process.env.VERCEL === '1'
       ? '; Secure'
       : '';
   if (!token) {
-    return `${REFRESH_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/api/trpc; Max-Age=0${secure}`;
+    return [
+      `${REFRESH_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`,
+      `${REFRESH_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/api/trpc; Max-Age=0${secure}`,
+    ];
   }
-  return `${REFRESH_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/api/trpc; Max-Age=${REFRESH_COOKIE_MAX_AGE}${secure}`;
+  return [
+    `${REFRESH_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${REFRESH_COOKIE_MAX_AGE}${secure}`,
+  ];
 }
 
 async function handle(request: Request) {
@@ -79,7 +84,7 @@ async function handle(request: Request) {
       clientIp: extractClientIp(request),
       refreshCookie: readCookie(request, REFRESH_COOKIE_NAME),
       setRefreshCookie: (token: string | null) => {
-        pendingCookies.push(buildRefreshSetCookie(token, isHttps));
+        pendingCookies.push(...buildRefreshSetCookies(token, isHttps));
       },
     }),
   });

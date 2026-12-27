@@ -338,7 +338,7 @@ describe('@top1/server security, IDOR & crash-prevention regressions', () => {
     const health = await anon.health.healthCheck();
     expect(health.app).toBe('TOP1% API');
     expect(health.dbOk).toBe(true);
-    expect(health.schemaVersion).toMatch(/^004_/);
+    expect(health.schemaVersion).toMatch(/^005_/);
   });
 
   it('enforces libSQL rate limits on auth.signIn and auth.requestPasswordReset', async () => {

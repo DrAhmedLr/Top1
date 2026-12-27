@@ -84,6 +84,9 @@ export async function signOutAndRevokeSession(): Promise<void> {
   } finally {
     activeQueryClient?.clear();
     await useAuthStore.getState().clearSession();
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.location.assign('/login');
+    }
   }
 }
 

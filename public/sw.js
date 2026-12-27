@@ -1,11 +1,11 @@
 /* TOP1 PWA Service Worker — build-versioned static shell caching (never caches /api/ or auth). */
-const CACHE_NAME = 'top1-static-73334cc0a75b';
+const CACHE_NAME = 'top1-static-65d088b27513';
 const PRECACHE_URLS = [
   "/offline.html",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
-  "/_expo/static/js/web/index-088d1f1a04e8687cd7409547011db4d0.js"
+  "/_expo/static/js/web/index-179c1dab16573b87de774f9d8c3037f7.js"
 ];
 
 self.addEventListener('install', (event) => {

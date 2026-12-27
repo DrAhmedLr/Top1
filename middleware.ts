@@ -14,7 +14,6 @@ const SPA_EXACT_ROUTES = new Set([
   '/exercises',
   '/generator',
   '/new-password',
-  '/login',
   '/forgot-password',
   '/coach',
   // Legacy PascalCase SPA aliases (never 404 on reload or bookmarks)
@@ -30,6 +29,8 @@ const SPA_EXACT_ROUTES = new Set([
   '/CoachHub',
 ]);
 
+const PUBLIC_SPA_ROUTES = new Set(['/new-password', '/forgot-password', '/ResetPassword']);
+
 const SPA_PREFIX_ROUTES = [
   '/start/',
   '/exercise/',
@@ -43,7 +44,6 @@ const SPA_PREFIX_ROUTES = [
 ];
 
 function isUnifiedAppShellPath(pathname: string): boolean {
-  if (pathname === '/') return true;
   if (SPA_EXACT_ROUTES.has(pathname)) return true;
   return SPA_PREFIX_ROUTES.some((prefix) => pathname.startsWith(prefix));
 }
@@ -74,6 +74,12 @@ export function middleware(request: NextRequest) {
   headers.set('x-nonce', nonce);
 
   if (isAppShell) {
+    if (!PUBLIC_SPA_ROUTES.has(pathname) && !request.cookies.get('top1_refresh')?.value) {
+      const loginUrl = new URL('/login', request.url);
+      loginUrl.searchParams.set('next', `${pathname}${request.nextUrl.search}`);
+      return NextResponse.redirect(loginUrl, 307);
+    }
+    headers.set('x-top1-original-path', pathname);
     const url = request.nextUrl.clone();
     url.pathname = '/api/app-shell';
     return NextResponse.rewrite(url, { request: { headers } });
