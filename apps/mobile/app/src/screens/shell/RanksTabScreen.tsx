@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { kgToLbs, lbsToKg } from '@apexlift/shared';
+import { kgToLbs, lbsToKg } from '@top1/shared/client';
 import { trpc } from '../../api/trpc';
 import { HapticRulerInput } from '../../components/inputs';
 import { MuscleBodygraphSvg, type BodygraphMode } from '../../components/rank/MuscleBodygraphSvg';

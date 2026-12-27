@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { EQUIPMENT_TYPES, RANKED_MUSCLE_GROUPS } from '@apexlift/shared';
+import { EQUIPMENT_TYPES, RANKED_MUSCLE_GROUPS } from '@top1/shared/client';
 import { trpc } from '../../api/trpc';
 import {
   AppButton,

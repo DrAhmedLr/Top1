@@ -32,9 +32,9 @@ export default async function Privacy() {
       </section>
 
       <section className="card">
-        <h2>{tr('Retired /classic view (Supabase)')}</h2>
+        <h2>{tr('Retired /classic view')}</h2>
         <p>
-          {tr('The legacy /classic dashboard has been retired in favor of the single unified TOP1.Fit app at /. Historical /share/<username> snapshots remain on a separate Supabase Auth and Postgres database and are never merged automatically by username with the main app service.')}
+          {tr('The legacy /classic dashboard has been retired in favor of the single unified TOP1.Fit app at / backed by tRPC and libSQL.')}
         </p>
       </section>
 
@@ -48,7 +48,7 @@ export default async function Privacy() {
       <section className="card">
         <h2>{tr('Export, correction & deletion')}</h2>
         <p>
-          {tr('From your Profile you can download a complete JSON archive including nested workout sets, template exercises, ranks, observations, training ledger events, and settings (excluding device-only web photos). Deleting a workout permanently removes it, tombstones its ledger entry, clears synced estimates, and recalculates your stats and exercise ranks. Deleting your account requires password confirmation and removes your profile, workouts, custom exercises, custom foods, and active duels.')}
+          {tr('From your Profile you can download a complete JSON archive including nested workout sets, template exercises, ranks, observations, training ledger events, and settings (excluding device-only web photos). Deleting a workout permanently removes it, tombstones its ledger entry, clears synced estimates, and recalculates your stats and exercise ranks. Deleting your account requires password confirmation and removes your profile, workouts, and custom exercises.')}
         </p>
       </section>
 

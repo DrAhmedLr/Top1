@@ -8,7 +8,7 @@ import {
   STANDARD_KG_PLATES,
   STANDARD_LBS_PLATES,
   type WeightUnit,
-} from '@apexlift/shared';
+} from '@top1/shared/client';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
 import { AppButton, AppModal, AppText, SegmentedControl } from '../ui';

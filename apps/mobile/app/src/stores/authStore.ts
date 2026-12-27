@@ -1,7 +1,7 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createMigratingAsyncStorage } from './migratingStorage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import type { AvatarConfig, MeasureUnit, RankingSex, WeightUnit } from '@apexlift/shared';
+import type { AvatarConfig, MeasureUnit, RankingSex, WeightUnit } from '@top1/shared/client';
 import {
   ACCESS_TOKEN_KEY,
   deleteSecureItem,
@@ -296,8 +296,8 @@ export const useAuthStore = create<AuthState>()(
       resetOnboardingDraft: () => set({ onboardingDraft: DEFAULT_ONBOARDING_DRAFT }),
     }),
     {
-      name: 'apexlift-auth-store',
-      storage: createJSONStorage(() => AsyncStorage),
+      name: 'top1-auth-store',
+      storage: createJSONStorage(() => createMigratingAsyncStorage('apexlift-auth-store')),
       partialize: (state) => ({
         user: state.user,
         isAuthenticated: state.isAuthenticated,

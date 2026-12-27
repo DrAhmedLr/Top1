@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { parseLocaleNumber } from '@apexlift/shared';
+import { parseLocaleNumber } from '@top1/shared/client';
 import { AppButton, AppInput, AppModal, AppText } from '../ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba, RADII } from '../../theme/tokens';
@@ -12,7 +12,7 @@ const PULLEY_RATIOS = [
 ] as const;
 
 /**
- * Cable Stack Weight Guide (ported from Liftoff 2.18.1 WeightGuideCableStacks)
+ * Cable Stack Weight Guide
  * Converts pin-selected cable stack weight into effective mechanical load
  * accounting for pulley ratio and bilateral vs unilateral handles.
  */

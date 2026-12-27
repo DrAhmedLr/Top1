@@ -11,6 +11,7 @@ export type FunnelStep =
   | 'comparable_retest_14d';
 
 const ANON_ID_KEY = 'top1_funnel_anon_id_v1';
+const WITHDRAW_TOKEN_KEY = 'top1_funnel_withdraw_token_v1';
 const CONSENT_KEY = 'top1_funnel_consent_v1';
 const SEEN_PREFIX = 'top1_funnel_seen_v1:';
 
@@ -65,6 +66,15 @@ export async function setFunnelConsent(granted: boolean): Promise<string> {
   const anonId = await getFunnelAnonId();
   await AsyncStorage.setItem(CONSENT_KEY, granted ? 'true' : 'false');
   return anonId;
+}
+
+export async function saveFunnelWithdrawToken(token: string | null | undefined): Promise<void> {
+  if (!token) return;
+  await AsyncStorage.setItem(WITHDRAW_TOKEN_KEY, token);
+}
+
+export async function getFunnelWithdrawToken(): Promise<string | null> {
+  return AsyncStorage.getItem(WITHDRAW_TOKEN_KEY);
 }
 
 export async function buildFunnelPayloadIfConsented(params: {

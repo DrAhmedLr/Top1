@@ -5,7 +5,7 @@ import { createTRPCClient, httpBatchLink, type TRPCLink } from '@trpc/client';
 import { createTRPCReact } from '@trpc/react-query';
 import { observable } from '@trpc/server/observable';
 import superjson from 'superjson';
-import type { AppRouter } from '@apexlift/server/src/routers/index';
+import type { AppRouter } from '@top1/server/src/routers/index';
 import { useAppStore } from '../stores/appStore';
 import { useAuthStore } from '../stores/authStore';
 import {
@@ -36,6 +36,9 @@ const rawRefreshClient = createTRPCClient<AppRouter>({
     httpBatchLink({
       url: `${getApiBaseUrl()}/api/trpc`,
       transformer: superjson,
+      fetch(url, options) {
+        return fetch(url, { ...options, credentials: 'include' });
+      },
     }),
   ],
 });
@@ -46,8 +49,10 @@ async function refreshAccessTokenOnce(): Promise<string | null> {
   if (!inflightRefresh) {
     inflightRefresh = (async () => {
       const refreshToken = await getSecureItem(REFRESH_TOKEN_KEY);
-      if (!refreshToken) return null;
-      const result = await rawRefreshClient.auth.refreshToken.mutate({ refreshToken });
+      if (!refreshToken && Platform.OS !== 'web') return null;
+      const result = await rawRefreshClient.auth.refreshToken.mutate(
+        refreshToken ? { refreshToken } : {}
+      );
       await setSecureItem(ACCESS_TOKEN_KEY, result.accessToken);
       await setSecureItem(TOKEN_EXPIRY_KEY, String(result.accessTokenExpiresAt));
       return result.accessToken;
@@ -71,8 +76,10 @@ let activeQueryClient: QueryClient | null = null;
 export async function signOutAndRevokeSession(): Promise<void> {
   try {
     const refreshToken = await getSecureItem(REFRESH_TOKEN_KEY);
-    if (refreshToken) {
-      await rawRefreshClient.auth.removeSession.mutate({ refreshToken }).catch(() => null);
+    if (refreshToken || Platform.OS === 'web') {
+      await rawRefreshClient.auth.removeSession
+        .mutate(refreshToken ? { refreshToken } : {})
+        .catch(() => null);
     }
   } finally {
     activeQueryClient?.clear();
@@ -177,8 +184,14 @@ export function TRPCProvider({ children }: { children: React.ReactNode }) {
         httpBatchLink({
           url: `${getApiBaseUrl()}/api/trpc`,
           transformer: superjson,
+          fetch(url, options) {
+            return fetch(url, { ...options, credentials: 'include' });
+          },
           async headers() {
-            const token = await getSecureItem(ACCESS_TOKEN_KEY);
+            let token = await getSecureItem(ACCESS_TOKEN_KEY);
+            if (!token && Platform.OS === 'web' && useAuthStore.getState().isAuthenticated) {
+              token = await refreshAccessTokenOnce().catch(() => null);
+            }
             return token ? { Authorization: `Bearer ${token}` } : {};
           },
         }),

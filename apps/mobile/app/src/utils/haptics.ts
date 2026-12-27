@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createMigratingAsyncStorage } from '../stores/migratingStorage';
 
 interface HapticsStoreState {
   enabled: boolean;
@@ -18,8 +18,8 @@ export const useHapticsStore = create<HapticsStoreState>()(
       setEnabled: (enabled) => set({ enabled }),
     }),
     {
-      name: 'apexlift-haptics-v1',
-      storage: createJSONStorage(() => AsyncStorage),
+      name: 'top1-haptics-v1',
+      storage: createJSONStorage(() => createMigratingAsyncStorage('apexlift-haptics-v1')),
     }
   )
 );

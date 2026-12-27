@@ -94,8 +94,7 @@ export async function GET(request: Request) {
         animation: top1Breathe 1.8s ease-in-out infinite;
       }
     </style>
-    <link rel="preload" href="${css}" as="style" />
-    <link rel="stylesheet" href="${css}" />
+    ${css ? `<link rel="preload" href="${css}" as="style" />\n    <link rel="stylesheet" href="${css}" />` : ''}
   </head>
   <body>
     <noscript>

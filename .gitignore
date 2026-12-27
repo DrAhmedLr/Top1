@@ -7,9 +7,12 @@ node_modules/
 !.env.example
 .vercel/
 previews/
-.pnpm-store/
-supabase/.temp/
 apps/mobile/app/.expo/
 apps/mobile/app/dist/
 apps/mobile/server/*.db*
+public/_expo/
+public/assets/
+public/app-manifest.json
 /output/
+*.xapk
+*.apk

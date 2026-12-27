@@ -2,7 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { exercises, presetExercises, presets, workoutFolders } from '../db/schema.js';
-import { isBlockedBetween, safeJsonParse } from '../lib/accessControl.js';
+import { safeJsonParse } from '../lib/accessControl.js';
 import { generateId } from '../lib/auth.js';
 import { protectedProcedure, router } from '../trpc.js';
 
@@ -59,9 +59,6 @@ export const presetRouter = router({
     .input(z.object({ userId: z.string().optional() }).optional())
     .query(async ({ ctx, input }) => {
       const targetUserId = input?.userId ?? ctx.user.id;
-      if (targetUserId !== ctx.user.id && (await isBlockedBetween(ctx.db, ctx.user.id, targetUserId))) {
-        return [];
-      }
       const rows = await ctx.db
         .select()
         .from(presets)
@@ -115,11 +112,7 @@ export const presetRouter = router({
     .input(z.object({ id: z.string() }))
     .query(async ({ ctx, input }) => {
       const [p] = await ctx.db.select().from(presets).where(eq(presets.id, input.id)).limit(1);
-      if (
-        !p ||
-        (p.userId !== ctx.user.id &&
-          (!p.isPublic || (await isBlockedBetween(ctx.db, ctx.user.id, p.userId))))
-      ) {
+      if (!p || (p.userId !== ctx.user.id && !p.isPublic)) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Preset not found' });
       }
 
@@ -216,11 +209,7 @@ export const presetRouter = router({
         .from(presets)
         .where(eq(presets.id, input.presetId))
         .limit(1);
-      if (
-        !src ||
-        (src.userId !== ctx.user.id &&
-          (!src.isPublic || (await isBlockedBetween(ctx.db, ctx.user.id, src.userId))))
-      ) {
+      if (!src || (src.userId !== ctx.user.id && !src.isPublic)) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Preset not found' });
       }
 

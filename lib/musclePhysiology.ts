@@ -254,7 +254,7 @@ export function buildBodyPhysiologyReport(input: {
   upcomingGoalMetricsWithin36h?: readonly string[];
   /** Optional rolling smartwatch biometric history (Apple Watch, Wear OS/Health Connect, Garmin, Oura, WHOOP). */
   wearableHistory?: readonly WearableDailySnapshot[];
-  /** Optional user-created custom exercises from Supabase `custom_exercises`. */
+  /** Optional user-created custom exercises. */
   customExercises?: readonly ExerciseDefinition[];
 }): BodyPhysiologyReport {
   const now = input.asOf ?? new Date(input.dossier.asOf);
@@ -542,7 +542,7 @@ export function buildBodyPhysiologyReport(input: {
     };
   }
 
-  // 3. Structural Antagonist Balance Audit (something Liftoff completely lacks!)
+  // 3. Structural Antagonist Balance Audit
   const sumVolume = (ids: MuscleId[]) =>
     ids.reduce((acc, id) => acc + muscles[id].volume.weeklyEffectiveSets, 0);
   const avgScore = (ids: MuscleId[]) => {

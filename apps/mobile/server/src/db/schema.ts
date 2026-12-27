@@ -9,6 +9,7 @@ export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   email: text('email').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
+  role: text('role').notNull().default('user'),
   username: text('username').notNull().unique(),
   displayName: text('display_name').notNull(),
   bio: text('bio').notNull().default(''),
@@ -209,18 +210,6 @@ export const workoutPlans = sqliteTable('workout_plans', {
   createdAt: text('created_at').notNull(),
 });
 
-export const scheduleRules = sqliteTable('schedule_rules', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  weekday: integer('weekday').notNull(), // 0=Sun..6=Sat
-  presetId: text('preset_id').references(() => presets.id, { onDelete: 'set null' }),
-  title: text('title').notNull(),
-  isRestDay: integer('is_rest_day', { mode: 'boolean' }).notNull().default(false),
-  updatedAt: text('updated_at').notNull(),
-});
-
 export const workoutEnvironments = sqliteTable('workout_environments', {
   id: text('id').primaryKey(),
   userId: text('user_id')
@@ -268,7 +257,7 @@ export const goals = sqliteTable('goals', {
   userId: text('user_id')
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
-  goalType: text('goal_type').notNull(), // strength | bodyweight | consistency
+  goalType: text('goal_type').notNull(),
   title: text('title').notNull(),
   exerciseId: text('exercise_id'),
   startingValue: real('starting_value').notNull().default(0),
@@ -278,146 +267,6 @@ export const goals = sqliteTable('goals', {
   targetDate: text('target_date'),
   completedAt: text('completed_at'),
   createdAt: text('created_at').notNull(),
-});
-
-export const quests = sqliteTable('quests', {
-  id: text('id').primaryKey(),
-  category: text('category').notNull(), // daily | weekly | initiation
-  title: text('title').notNull(),
-  description: text('description').notNull(),
-  targetCount: integer('target_count').notNull().default(1),
-  rewardXp: integer('reward_xp').notNull().default(150),
-  rewardCredits: integer('reward_credits').notNull().default(50),
-  metricKey: text('metric_key').notNull(), // workouts | sets | food_logs | rank_calc | social
-});
-
-export const userQuests = sqliteTable('user_quests', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  questId: text('quest_id')
-    .notNull()
-    .references(() => quests.id, { onDelete: 'cascade' }),
-  progress: integer('progress').notNull().default(0),
-  periodKey: text('period_key').notNull().default('legacy'),
-  claimedAt: text('claimed_at'),
-  updatedAt: text('updated_at').notNull(),
-});
-
-export const medals = sqliteTable('medals', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  description: text('description').notNull(),
-  icon: text('icon').notNull(),
-  tierColor: text('tier_color').notNull().default('#59B9F9'),
-  targetValue: integer('target_value').notNull().default(1),
-  metricKey: text('metric_key').notNull(),
-});
-
-export const userMedals = sqliteTable('user_medals', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  medalId: text('medal_id')
-    .notNull()
-    .references(() => medals.id, { onDelete: 'cascade' }),
-  progress: integer('progress').notNull().default(0),
-  unlockedAt: text('unlocked_at'),
-});
-
-export const shopItems = sqliteTable('shop_items', {
-  id: text('id').primaryKey(),
-  category: text('category').notNull(), // title | border | banner | theme
-  name: text('name').notNull(),
-  description: text('description').notNull(),
-  rarity: text('rarity').notNull().default('rare'), // common | rare | epic | legendary
-  costCredits: integer('cost_credits').notNull().default(150),
-  previewValue: text('preview_value').notNull(), // hex/title string/theme id
-});
-
-export const userInventory = sqliteTable('user_inventory', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  itemId: text('item_id')
-    .notNull()
-    .references(() => shopItems.id, { onDelete: 'cascade' }),
-  purchasedAt: text('purchased_at').notNull(),
-});
-
-export const macroGoals = sqliteTable('macro_goals', {
-  userId: text('user_id')
-    .primaryKey()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  dailyCaloriesGoal: integer('daily_calories_goal').notNull().default(2400),
-  dailyProteinGoal: integer('daily_protein_goal').notNull().default(180),
-  dailyCarbsGoal: integer('daily_carbs_goal').notNull().default(250),
-  dailyFatGoal: integer('daily_fat_goal').notNull().default(70),
-  updatedAt: text('updated_at').notNull(),
-});
-
-export const foods = sqliteTable('foods', {
-  id: text('id').primaryKey(),
-  authorId: text('author_id').references(() => users.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  brand: text('brand').notNull().default(''),
-  barcode: text('barcode'),
-  servingSize: real('serving_size').notNull().default(100),
-  servingUnit: text('serving_unit').notNull().default('g'),
-  calories: real('calories').notNull().default(0),
-  proteinG: real('protein_g').notNull().default(0),
-  carbsG: real('carbs_g').notNull().default(0),
-  fatG: real('fat_g').notNull().default(0),
-  isCommon: integer('is_common', { mode: 'boolean' }).notNull().default(false),
-  createdAt: text('created_at').notNull(),
-});
-
-export const foodBundles = sqliteTable('food_bundles', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  itemsJson: text('items_json').notNull().default('[]'),
-  totalCalories: real('total_calories').notNull().default(0),
-  totalProteinG: real('total_protein_g').notNull().default(0),
-  totalCarbsG: real('total_carbs_g').notNull().default(0),
-  totalFatG: real('total_fat_g').notNull().default(0),
-  createdAt: text('created_at').notNull(),
-});
-
-export const foodLogs = sqliteTable('food_logs', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  dateIso: text('date_iso').notNull(),
-  mealType: text('meal_type').notNull().default('lunch'),
-  foodId: text('food_id'),
-  foodName: text('food_name').notNull(),
-  servings: real('servings').notNull().default(1),
-  calories: real('calories').notNull().default(0),
-  proteinG: real('protein_g').notNull().default(0),
-  carbsG: real('carbs_g').notNull().default(0),
-  fatG: real('fat_g').notNull().default(0),
-  loggedAt: text('logged_at').notNull(),
-});
-
-export const healthLogs = sqliteTable('health_logs', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  dateIso: text('date_iso').notNull(),
-  steps: integer('steps').notNull().default(0),
-  activeCalories: integer('active_calories').notNull().default(0),
-  sleepMinutes: integer('sleep_minutes').notNull().default(0),
-  waterMl: integer('water_ml').notNull().default(0),
-  restingHr: integer('resting_hr'),
-  updatedAt: text('updated_at').notNull(),
 });
 
 export const bodyMeasurements = sqliteTable('body_measurements', {
@@ -430,103 +279,6 @@ export const bodyMeasurements = sqliteTable('body_measurements', {
   unit: text('unit').notNull(),
   recordedAt: text('recorded_at').notNull(),
 });
-
-export const friendships = sqliteTable('friendships', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  friendId: text('friend_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  createdAt: text('created_at').notNull(),
-});
-
-export const friendRequests = sqliteTable('friend_requests', {
-  id: text('id').primaryKey(),
-  senderId: text('sender_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  receiverId: text('receiver_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  status: text('status').notNull().default('pending'),
-  createdAt: text('created_at').notNull(),
-});
-
-export const blockedUsers = sqliteTable('blocked_users', {
-  id: text('id').primaryKey(),
-  blockerId: text('blocker_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  blockedId: text('blocked_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  createdAt: text('created_at').notNull(),
-});
-
-export const postReactions = sqliteTable('post_reactions', {
-  id: text('id').primaryKey(),
-  postId: text('post_id')
-    .notNull()
-    .references(() => workoutPosts.id, { onDelete: 'cascade' }),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  reactionKey: text('reaction_key').notNull(),
-  createdAt: text('created_at').notNull(),
-});
-
-export const postComments = sqliteTable('post_comments', {
-  id: text('id').primaryKey(),
-  postId: text('post_id')
-    .notNull()
-    .references(() => workoutPosts.id, { onDelete: 'cascade' }),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  parentCommentId: text('parent_comment_id'),
-  body: text('body').notNull(),
-  likesCount: integer('likes_count').notNull().default(0),
-  createdAt: text('created_at').notNull(),
-});
-
-export const notificationSettings = sqliteTable('notification_settings', {
-  userId: text('user_id')
-    .primaryKey()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  reminder: integer('reminder', { mode: 'boolean' }).notNull().default(true),
-  progress: integer('progress', { mode: 'boolean' }).notNull().default(true),
-  feed: integer('feed', { mode: 'boolean' }).notNull().default(true),
-  comments: integer('comments', { mode: 'boolean' }).notNull().default(true),
-  reactions: integer('reactions', { mode: 'boolean' }).notNull().default(true),
-  friends: integer('friends', { mode: 'boolean' }).notNull().default(true),
-  slacking: integer('slacking', { mode: 'boolean' }).notNull().default(true),
-  presetDownload: integer('preset_download', { mode: 'boolean' }).notNull().default(true),
-  rankChallenge: integer('rank_challenge', { mode: 'boolean' }).notNull().default(true),
-  announcement: integer('announcement', { mode: 'boolean' }).notNull().default(true),
-  reminderWeekdaysJson: text('reminder_weekdays_json').notNull().default('[1,3,5]'),
-  reminderTime: text('reminder_time').notNull().default('18:00'),
-  updatedAt: text('updated_at').notNull(),
-});
-
-export const notifications = sqliteTable('notifications', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  actorId: text('actor_id'),
-  type: text('type').notNull(),
-  title: text('title').notNull(),
-  body: text('body').notNull(),
-  payloadJson: text('payload_json').notNull().default('{}'),
-  readAt: text('read_at'),
-  createdAt: text('created_at').notNull(),
-});
-
-// ---------------------------------------------------------------------------
-// TOP1% Scientific Performance, Adaptive Coaching & Physiology Domain Tables
-// ---------------------------------------------------------------------------
 
 export const metricObservations = sqliteTable('metric_observations', {
   id: text('id').primaryKey(),
@@ -569,7 +321,7 @@ export const trainingLedgerEvents = sqliteTable('training_ledger_events', {
   entityId: text('entity_id').notNull(),
   sequence: integer('sequence').notNull().default(1),
   revision: integer('revision').notNull().default(1),
-  kind: text('kind').notNull(), // 'program' | 'workout'
+  kind: text('kind').notNull(),
   source: text('source').notNull().default('synced'),
   deleted: integer('deleted', { mode: 'boolean' }).notNull().default(false),
   dataJson: text('data_json').notNull(),
@@ -591,104 +343,9 @@ export const coachDecisions = sqliteTable('coach_decisions', {
   createdAt: text('created_at').notNull(),
 });
 
-export const wearableSnapshots = sqliteTable('wearable_snapshots', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  dateIso: text('date_iso').notNull(),
-  source: text('source').notNull().default('apple_watch'),
-  hrvRmssdMs: real('hrv_rmssd_ms'),
-  restingHeartRateBpm: real('resting_heart_rate_bpm'),
-  totalSleepMinutes: integer('total_sleep_minutes'),
-  sleepEfficiencyPercent: real('sleep_efficiency_percent'),
-  wristTempDeviationC: real('wrist_temp_deviation_c'),
-  respiratoryRateBpm: real('respiratory_rate_bpm'),
-  cardioLoadTrimp: real('cardio_load_trimp'),
-  vo2Max: real('vo2_max'),
-  gpsRun5kMinutes: real('gps_run_5k_minutes'),
-  updatedAt: text('updated_at').notNull(),
-});
-
-export const customExerciseOntology = sqliteTable('custom_exercise_ontology', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  exerciseId: text('exercise_id'),
-  definitionJson: text('definition_json').notNull(),
-  createdAt: text('created_at').notNull(),
-});
-
-export const commentLikes = sqliteTable('comment_likes', {
-  id: text('id').primaryKey(),
-  commentId: text('comment_id')
-    .notNull()
-    .references(() => postComments.id, { onDelete: 'cascade' }),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  createdAt: text('created_at').notNull(),
-});
-
-export const dailyVaultClaims = sqliteTable('daily_vault_claims', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  dateIso: text('date_iso').notNull(),
-  rewardCredits: integer('reward_credits').notNull().default(50),
-  rewardXp: integer('reward_xp').notNull().default(50),
-  claimedAt: text('claimed_at').notNull(),
-});
-
-export const featureRequests = sqliteTable('feature_requests', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  title: text('title').notNull(),
-  description: text('description').notNull().default(''),
-  status: text('status').notNull().default('open'),
-  votesCount: integer('votes_count').notNull().default(1),
-  createdAt: text('created_at').notNull(),
-});
-
-export const featureRequestVotes = sqliteTable('feature_request_votes', {
-  id: text('id').primaryKey(),
-  requestId: text('request_id')
-    .notNull()
-    .references(() => featureRequests.id, { onDelete: 'cascade' }),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  createdAt: text('created_at').notNull(),
-});
-
 export const schemaMigrations = sqliteTable('schema_migrations', {
   version: text('version').primaryKey(),
   appliedAt: text('applied_at').notNull(),
-});
-
-export const publicDuels = sqliteTable('public_duels', {
-  id: text('id').primaryKey(),
-  code: text('code').notNull().unique(),
-  creatorUserId: text('creator_user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  metricId: text('metric_id').notNull(),
-  title: text('title').notNull(),
-  creatorBaselineValue: real('creator_baseline_value').notNull(),
-  creatorCurrentValue: real('creator_current_value').notNull(),
-  unit: text('unit').notNull().default('reps'),
-  sharedFieldsJson: text('shared_fields_json').notNull().default('{"showName":true,"showBaseline":true,"showDelta":true}'),
-  challengerUserId: text('challenger_user_id').references(() => users.id, { onDelete: 'set null' }),
-  challengerDisplayName: text('challenger_display_name'),
-  challengerBaselineValue: real('challenger_baseline_value'),
-  challengerCurrentValue: real('challenger_current_value'),
-  revokedAt: text('revoked_at'),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
 });
 
 export const appFunnelEvents = sqliteTable('app_funnel_events', {
@@ -709,4 +366,24 @@ export const cronJobRuns = sqliteTable('cron_job_runs', {
   status: text('status').notNull(),
   detailsJson: text('details_json').notNull().default('{}'),
   ranAt: text('ran_at').notNull(),
+});
+
+export const rateLimitBuckets = sqliteTable('rate_limit_buckets', {
+  bucketKey: text('bucket_key').primaryKey(),
+  count: integer('count').notNull().default(1),
+  windowResetAtMs: integer('window_reset_at_ms').notNull(),
+});
+
+export const prospectiveGoalForecasts = sqliteTable('prospective_goal_forecasts', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  metric: text('metric').notNull(),
+  modelVersion: text('model_version').notNull(),
+  issuedAt: text('issued_at').notNull(),
+  issuedProbability: real('issued_probability').notNull(),
+  baselineProbability: real('baseline_probability').notNull(),
+  reached: integer('reached', { mode: 'boolean' }),
+  createdAt: text('created_at').notNull(),
 });

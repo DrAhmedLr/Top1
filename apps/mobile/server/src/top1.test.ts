@@ -4,7 +4,7 @@ import { createDatabase, type AppDatabase } from './db/index.js';
 import { seedDatabase } from './db/seed.js';
 import { appRouter } from './routers/index.js';
 
-describe('@apexlift/server TOP1% unified engine integration', () => {
+describe('@top1/server TOP1% unified engine integration', () => {
   let client: Client;
   let db: AppDatabase;
   let token: string;
@@ -17,7 +17,7 @@ describe('@apexlift/server TOP1% unified engine integration', () => {
 
     const anon = appRouter.createCaller({ db });
     const login = await anon.auth.signIn({
-      identifier: 'demo@apexlift.app',
+      identifier: 'demo@top1.fit',
       password: 'demo1234',
     });
     token = login.accessToken;
@@ -37,7 +37,6 @@ describe('@apexlift/server TOP1% unified engine integration', () => {
     expect(overview.overall.overall).not.toBeNull();
     expect(overview.scientific.ready).toBe(true);
     expect(overview.scientific.pillars.length).toBe(3);
-    expect(overview.wearable.hasWearableData).toBe(true);
     expect(overview.coachDecision).not.toBeNull();
 
     const metrics = await caller.top1.listMetrics({ pillar: 'all', tier: 'all' });
@@ -142,29 +141,8 @@ describe('@apexlift/server TOP1% unified engine integration', () => {
     expect(guarded.exercises.length).toBe(0);
   });
 
-  it('enforces RMSSD-only Wearable Readiness and auto-syncs logged workouts into TOP1% standings', async () => {
+  it('auto-syncs logged workouts into TOP1% standings and returns previous working sets per exercise', async () => {
     const caller = authed();
-
-    await expect(
-      caller.wearable.upsertSnapshot({
-        date: '2026-11-25',
-        source: 'apple_watch',
-        hrvRmssdMs: 55,
-        hrvStatistic: 'sdnn',
-      })
-    ).rejects.toThrow(/RMSSD/);
-
-    const savedWear = await caller.wearable.upsertSnapshot({
-      date: '2026-11-25',
-      source: 'apple_watch',
-      hrvRmssdMs: 79,
-      restingHeartRateBpm: 51,
-      totalSleepMinutes: 470,
-      sleepEfficiencyPercent: 94,
-      wristTempDeviationC: 0.0,
-      cardioLoadTrimp: 70,
-    });
-    expect(savedWear.readiness.hasWearableData).toBe(true);
 
     const post = await caller.post.create({
       title: 'TOP1 Bench & Push-up Test',
@@ -186,69 +164,6 @@ describe('@apexlift/server TOP1% unified engine integration', () => {
     });
     expect(post.top1Impact).not.toBeNull();
     expect(post.top1Impact!.syncedBenchmarks.length).toBe(2);
-  });
-
-  it('auto-generates username, auto-joins pendingDuelCode on signup, and live-syncs duel deltas on retests', async () => {
-    const creator = authed();
-    const createdDuel = await creator.duel.create({
-      metricId: 'pushups',
-      title: 'Push-up Rematch',
-      baselineValue: 40,
-    });
-
-    const anon = appRouter.createCaller({ db });
-    const signup = await anon.auth.signUp({
-      email: 'duel-challenger@top1.fit',
-      password: 'password123',
-      displayName: 'Sam Challenger',
-      pendingDuelCode: createdDuel.code,
-      starterChallengeMetricId: 'pushups',
-      starterChallengeValue: 30,
-      benchmarkConfirmedByUser: true,
-    });
-    expect(signup.user.username.length).toBeGreaterThanOrEqual(3);
-
-    const challenger = appRouter.createCaller({
-      db,
-      authorizationHeader: `Bearer ${signup.accessToken}`,
-    });
-
-    // Challenger sees the duel in bidirectional listMine
-    const challengerDuels = await challenger.duel.listMine();
-    const joined = challengerDuels.find((d) => d.code === createdDuel.code);
-    expect(joined).toBeDefined();
-    expect(joined?.role).toBe('challenger');
-    expect(joined?.challengerBaselineValue).toBe(30);
-    expect(joined?.challengerCurrentValue).toBe(30);
-
-    // Both creator and challenger log new observations — duel deltas auto-sync
-    await creator.top1.logObservation({ metricId: 'pushups', value: 58, method: 'manual' });
-    await challenger.top1.logObservation({ metricId: 'pushups', value: 39, method: 'manual' });
-
-    const creatorView = (await creator.duel.listMine()).find((d) => d.code === createdDuel.code);
-    expect(creatorView?.role).toBe('creator');
-    expect(creatorView?.creatorCurrentValue).toBe(58);
-    expect(creatorView?.creatorDelta).toBe(18);
-    expect(creatorView?.challengerCurrentValue).toBe(39);
-    expect(creatorView?.challengerDelta).toBe(9);
-
-    const publicView = await anon.duel.getByCode({ code: createdDuel.code });
-    expect(publicView.challengerJoined).toBe(true);
-    expect(publicView.creatorCurrentValue).toBe(58);
-    expect(publicView.challengerCurrentValue).toBe(39);
-    expect(publicView.challengerDelta).toBe(9);
-  });
-
-  it('logs 3-second subjective morning check-in and returns previous working sets per exercise', async () => {
-    const caller = authed();
-    const checkin = await caller.wearable.logSubjectiveCheckIn({
-      date: '2026-12-20',
-      sleepQuality: 'great',
-      energy: 'high',
-      soreness: 'none',
-    });
-    expect(checkin.ok).toBe(true);
-    expect(checkin.readiness.hasWearableData).toBe(true);
 
     const prev = await caller.post.getPreviousSets({
       exerciseIds: ['ex_bench_press', 'ex_push_ups'],
@@ -257,5 +172,18 @@ describe('@apexlift/server TOP1% unified engine integration', () => {
     expect(prev.ex_bench_press?.[0]?.weightKg).toBe(110);
     expect(prev.ex_bench_press?.[0]?.reps).toBe(5);
     expect(prev.ex_push_ups?.[0]?.reps).toBe(55);
+  });
+
+  it('auto-generates username on signup', async () => {
+    const anon = appRouter.createCaller({ db, clientIp: '10.0.1.2' });
+    const signup = await anon.auth.signUp({
+      email: 'auto-username@top1.fit',
+      password: 'password123',
+      displayName: 'Sam Lifter',
+      starterChallengeMetricId: 'pushups',
+      starterChallengeValue: 30,
+      benchmarkConfirmedByUser: true,
+    });
+    expect(signup.user.username.length).toBeGreaterThanOrEqual(3);
   });
 });

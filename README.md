@@ -4,54 +4,48 @@ TOP1.Fit is a clean-room fitness benchmark, adaptive training coach, and private
 
 ## Architecture
 
-| Stack | Surface | API | Database | Auth | Email |
-| --- | --- | --- | --- | --- | --- |
-| **Main App (Unified 3-Tab)** | Expo SPA (`apps/mobile/app`) served at `/` (`Today` · `Train` · `Progress` + `ProfileSettings`) & native iOS/Android | tRPC (`/api/trpc`) | libSQL / Turso (`TOP1_MOBILE_DATABASE_URL`) | Custom scrypt + JWT sessions | Resend (`RESEND_API_KEY`) |
-| **Retired / Historical** | `/classic` (200 OK sunset page), legacy `/admin` Supabase tabs, historical `/share/<username>` | Next.js REST routes | Supabase Postgres | Supabase Auth | Supabase |
+| Surface | API | Database | Auth | Email |
+| --- | --- | --- | --- | --- |
+| Unified Expo SPA (`apps/mobile/app`) served at `/` (`Today` · `Train` · `Progress` + `ProfileSettings`) & native iOS/Android | tRPC (`/api/trpc`) | libSQL / Turso (`TOP1_MOBILE_DATABASE_URL`) | Custom scrypt + JWT + `HttpOnly` refresh cookie | Resend (`RESEND_API_KEY`) |
+| Operator Admin (`/admin`) & Weekly Cron (`/api/cron/self-optimize`) | Next.js App Router API routes | libSQL / Turso (shared) | `top1_admin_session` cookie (`role === 'operator'` or `TOP1_OPERATOR_EMAILS`) | — |
 
-- Privacy defaults: workouts, training notes, and anonymous funnel analytics are **off / private by default**. Social feeds, private duels, and shareable cards are inactive in the current UI.
-- Clean-room assets: zero third-party extracted assets or mascots; see [docs/ASSET_CREDITS.md](docs/ASSET_CREDITS.md) and [docs/MEDIA_PROVENANCE_AUDIT.md](docs/MEDIA_PROVENANCE_AUDIT.md).
+- Privacy defaults: workouts, training notes, and anonymous funnel analytics are **off / private by default**.
+- Clean-room assets: zero third-party extracted assets or mascots; see [docs/ASSET_CREDITS.md](docs/ASSET_CREDITS.md).
 - Scientific honesty: the benchmark lab focuses on **13 competitive challenge metrics + 3 published adult cohort references** (`vo2_max`, `grip_strength`, `cmj`). Adult cohort norms are never applied to ages `<18`.
 
 ## Quick Start
 
 ```bash
-# Install root (Next.js) and mobile workspace dependencies
-pnpm install --frozen-lockfile
-npm --prefix apps/mobile ci
+npm install
 
 # Run checks
-npm run check:fast        # Root typecheck + 416 root unit tests
-npm run test:mobile       # Mobile typecheck + engine/shared/server tests
-npm run test:backup       # Encrypted Postgres backup/restore test
+npm run check:fast         # Root typecheck + root unit tests
+npm run test:mobile        # Mobile workspaces typecheck + Vitest suites
 npm run test:libsql-backup # Encrypted libSQL backup/restore test
-npm run test:database     # Isolated Postgres (PGlite) database verification
 
-# Sync Expo web export into public/ (updates public/app-manifest.json + sourceHash)
+# Sync Expo web export into public/ (updates public/app-manifest.json + sourceHash + sw.js)
 npm run sync:app
 
-# Full release gate
+# Full release gate (includes build)
 npm run check:release
 ```
 
 ## Repository Structure
 
 ```text
-app/                  Next.js App Router pages, API routes & /api/app-shell
+app/                  Next.js App Router shell, /api/app-shell, /api/trpc, /admin, /api/cron, /api/og
 apps/mobile/
   app/                Unified Expo client (served at / and native iOS/Android)
-  packages/           Shared schemas/constants (@apexlift/shared) & @top1/engine
+  packages/           Shared schemas/constants & @top1/engine
   server/             tRPC API routers, libSQL schema & services
-components/           Legacy /classic & Next.js server/UI components
-docs/                 Operations runbook, asset credits & provenance audit
-lib/                  Shared backend/web helpers & root unit tests
-public/               Synced Expo web static bundle & .well-known metadata
-scripts/              sync:app, release gate, encrypted backup & DB verification
-supabase/             Legacy Postgres migrations, functions & SQL tests
+components/           Shared static-page components (LocaleProvider, LanguageToggle)
+docs/                 Operations runbook & clean-room asset credits
+lib/                  Core engine modules, operator auth, DB client & unit tests
+public/               Static icons, offline.html, manifest & generated web bundle
+scripts/              sync:app, release gate, live smoke test & encrypted libSQL backup
 ```
 
 ## Key Documentation
 
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) — Environment variables, backup/restore, cron setup, and release checklist.
 - [docs/ASSET_CREDITS.md](docs/ASSET_CREDITS.md) — Shipped open-licensed and original client asset credits.
-- [docs/MEDIA_PROVENANCE_AUDIT.md](docs/MEDIA_PROVENANCE_AUDIT.md) — Asset licensing audit and store-submission notes.

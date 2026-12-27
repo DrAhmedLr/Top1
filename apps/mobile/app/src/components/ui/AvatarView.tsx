@@ -1,7 +1,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import type { AvatarConfig } from '@apexlift/shared';
+import type { AvatarConfig } from '@top1/shared/client';
 import { useTheme } from '../../theme/ThemeProvider';
 import { hexToRgba } from '../../theme/tokens';
 import { AppText } from './AppText';

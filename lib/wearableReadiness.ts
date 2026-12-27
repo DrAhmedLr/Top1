@@ -1,6 +1,18 @@
-import type {WearableSource} from './adapters/healthSync';
-
 export const WEARABLE_READINESS_VERSION = 'wearable-readiness-v1';
+
+export type WearableSource =
+  | 'apple_health'
+  | 'apple_watch'
+  | 'health_connect'
+  | 'google_health'
+  | 'garmin'
+  | 'oura'
+  | 'whoop'
+  | 'polar'
+  | 'coros'
+  | 'fitbit'
+  | 'quest_diagnostics'
+  | 'manual_checkin';
 
 export type WearableDailySnapshot = {
   /** Local YYYY-MM-DD calendar date of the morning/daily summary. */

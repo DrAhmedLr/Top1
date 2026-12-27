@@ -1,10 +1,10 @@
 import {calibrationInventory,vo2CohortComparison} from './scientificCalibration';
 import {evaluate} from './engine';
 import {recordedCoverage} from './coverage';
-import type {ProfileState} from './profile';
-import {activeMetrics} from './registry';
+import type {MeasurementMetadata} from './measurementMetadata';
+import {activeMetrics,type Demographics,type Values} from './registry';
 
-export function calculationReport(profile:Pick<ProfileState,'values'|'demographics'|'measurementDetails'>,now=Date.now()){
+export function calculationReport(profile:{values:Values;demographics:Demographics;measurementDetails?:MeasurementMetadata},now=Date.now()){
  const result=evaluate(profile.values,profile.demographics,profile.measurementDetails,{now});
  const dates=result.submitted.flatMap(s=>s.context.measuredAt?[s.context.measuredAt]:[]).sort();
  return {

@@ -3,7 +3,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { EQUIPMENT_TYPES, RANKED_MUSCLE_GROUPS } from '@apexlift/shared';
+import { EQUIPMENT_TYPES, RANKED_MUSCLE_GROUPS } from '@top1/shared/client';
 import { trpc } from '../../api/trpc';
 import {
   AppButton,

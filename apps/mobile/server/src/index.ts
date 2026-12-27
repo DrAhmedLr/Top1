@@ -24,9 +24,6 @@ const MIME_TYPES: Record<string, string> = {
   '.ttf': 'font/ttf',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
-  '.mp3': 'audio/mpeg',
-  '.mp4': 'video/mp4',
-  '.riv': 'application/octet-stream',
   '.wasm': 'application/wasm',
 };
 
@@ -76,6 +73,15 @@ function tryServeStaticWeb(urlPath: string, res: import('node:http').ServerRespo
   return true;
 }
 
+function readCookie(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const [rawKey, ...rest] = part.split('=');
+    if (rawKey?.trim() === name) return decodeURIComponent(rest.join('=').trim());
+  }
+  return undefined;
+}
+
 async function main() {
   const { db } = await createDatabase();
   await seedDatabase(db);
@@ -83,11 +89,23 @@ async function main() {
   const server = createHTTPServer({
     basePath: '/api/trpc/',
     router: appRouter,
-    createContext({ req }) {
+    createContext({ req, res }) {
+      const forwarded = typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+        : undefined;
+      const clientIp = forwarded || req.socket.remoteAddress || 'local';
       return {
         db,
         authorizationHeader:
           typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined,
+        clientIp,
+        refreshCookie: readCookie(req.headers.cookie, 'top1_refresh'),
+        setRefreshCookie(token: string | null) {
+          const val = token
+            ? `top1_refresh=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/api/trpc; Max-Age=2592000`
+            : `top1_refresh=; HttpOnly; SameSite=Lax; Path=/api/trpc; Max-Age=0`;
+          res.setHeader('Set-Cookie', val);
+        },
       };
     },
     responseMeta() {
@@ -95,6 +113,7 @@ async function main() {
         headers: {
           'Access-Control-Allow-Headers': 'Content-Type, Authorization',
           'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+          'Access-Control-Allow-Credentials': 'true',
           Vary: 'Origin',
         },
       };
@@ -104,6 +123,7 @@ async function main() {
       res.setHeader('Access-Control-Allow-Origin', resolveAllowedCorsOrigin(origin));
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
 
       if (req.method === 'OPTIONS') {
@@ -143,7 +163,7 @@ async function main() {
   });
 
   server.listen(PORT, () => {
-    console.log(`[TOP1 Server] API & Web running on http://localhost:${PORT} (tRPC: /api/trpc)`);
+    process.stdout.write(`[TOP1 Server] API & Web running on http://localhost:${PORT} (tRPC: /api/trpc)\n`);
   });
 }
 

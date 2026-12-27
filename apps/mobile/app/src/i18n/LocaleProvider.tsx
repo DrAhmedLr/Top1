@@ -4,9 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   localeDirection,
   normalizeLocale,
-  translate,
   type Locale,
-} from '@top1/engine';
+} from '@top1/engine/client';
 
 const STORAGE_KEY = 'top1_mobile_locale_v1';
 
@@ -15,7 +14,6 @@ interface LocaleContextValue {
   dir: 'ltr' | 'rtl';
   isRtl: boolean;
   setLocale: (next: Locale) => Promise<void>;
-  t: (text: string) => string;
   l: (en: string, fr: string, ar: string) => string;
 }
 
@@ -24,7 +22,6 @@ const LocaleContext = createContext<LocaleContextValue>({
   dir: 'ltr',
   isRtl: false,
   setLocale: async () => {},
-  t: (s) => s,
   l: (en) => en,
 });
 
@@ -55,15 +52,14 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
     await AsyncStorage.setItem(STORAGE_KEY, clean);
   }, []);
 
-  const t = useCallback((text: string) => translate(locale, text), [locale]);
   const l = useCallback(
     (en: string, fr: string, ar: string) => (locale === 'fr' ? fr : locale === 'ar' ? ar : en),
     [locale]
   );
 
   const value = useMemo(
-    () => ({ locale, dir, isRtl, setLocale, t, l }),
-    [locale, dir, isRtl, setLocale, t, l]
+    () => ({ locale, dir, isRtl, setLocale, l }),
+    [locale, dir, isRtl, setLocale, l]
   );
 
   return (

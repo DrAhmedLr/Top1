@@ -29,8 +29,7 @@ export default function ExpoFunnelPanel({ summary }: { summary: ExpoFunnelSummar
     <div style={{ display: 'grid', gap: '1.25rem' }}>
       <section className={s.panel}>
         <p style={{ fontSize: '0.82rem', opacity: 0.78, marginBottom: '0.75rem' }}>
-          Data source: <strong>Main Expo App (libSQL)</strong> — strictly separated from legacy{' '}
-          <code>/classic</code> Supabase reports. Includes only consenting anonymous sessions.
+          Data source: <strong>Main TOP1.Fit App (libSQL)</strong> — consenting anonymous sessions only.
         </p>
         <div
           style={{

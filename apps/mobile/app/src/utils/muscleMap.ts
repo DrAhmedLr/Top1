@@ -1,65 +1,13 @@
-import { RANKED_MUSCLE_GROUPS, topPercentToBadge } from '@apexlift/shared';
+import {
+  BENCHMARK_MUSCLE_WEIGHTS,
+  RANKED_MUSCLE_GROUPS,
+  topPercentToBadge,
+  type BenchmarkMuscleMapping,
+} from '@top1/shared/client';
 import type { MuscleRankEntry } from '../components/rank/MuscleBodygraphSvg';
 import { shortMetricName, type LocalePick } from './tierPresentation';
 
-export interface BenchmarkMuscleMapping {
-  primary: readonly string[];
-  secondary: readonly string[];
-  side: 'front' | 'back';
-}
-
-export const BENCHMARK_MUSCLE_WEIGHTS: Record<string, BenchmarkMuscleMapping> = {
-  pushups: {
-    primary: ['Upper Chest', 'Lower Chest', 'Triceps', 'Front Delt'],
-    secondary: ['Abdominals'],
-    side: 'front',
-  },
-  pullups: {
-    primary: ['Lats', 'Upper Back', 'Biceps', 'Forearms'],
-    secondary: ['Rear Delt'],
-    side: 'back',
-  },
-  dips: {
-    primary: ['Lower Chest', 'Triceps', 'Front Delt'],
-    secondary: ['Upper Chest'],
-    side: 'front',
-  },
-  bench_1rm: {
-    primary: ['Upper Chest', 'Lower Chest', 'Triceps', 'Front Delt'],
-    secondary: [],
-    side: 'front',
-  },
-  squat_1rm: {
-    primary: ['Quadriceps', 'Glutes', 'Hamstrings', 'Lower Back'],
-    secondary: ['Calves', 'Abdominals'],
-    side: 'front',
-  },
-  deadlift_1rm: {
-    primary: ['Hamstrings', 'Glutes', 'Lower Back', 'Upper Back'],
-    secondary: ['Forearms', 'Quadriceps'],
-    side: 'back',
-  },
-  pullup_1rm: {
-    primary: ['Lats', 'Upper Back', 'Biceps', 'Forearms'],
-    secondary: ['Rear Delt'],
-    side: 'back',
-  },
-  dead_hang: {
-    primary: ['Forearms', 'Lats'],
-    secondary: ['Upper Back'],
-    side: 'back',
-  },
-  run_5k: {
-    primary: ['Quadriceps', 'Hamstrings', 'Calves'],
-    secondary: ['Glutes'],
-    side: 'front',
-  },
-  sprint_400m: {
-    primary: ['Quadriceps', 'Hamstrings', 'Glutes', 'Calves'],
-    secondary: ['Abdominals'],
-    side: 'front',
-  },
-};
+export { BENCHMARK_MUSCLE_WEIGHTS, type BenchmarkMuscleMapping };
 
 export interface MuscleCheckInput {
   metricId: string;
@@ -169,8 +117,8 @@ export function buildCumulativeMuscleMap(
   }
 
   const validPercents = savedChecks
-    .map((c) => c.topPercent)
-    .filter((p) => Number.isFinite(p) && p > 0);
+    .filter((c) => Number.isFinite(c.topPercent) && c.topPercent > 0 && Boolean(BENCHMARK_MUSCLE_WEIGHTS[c.metricId]))
+    .map((c) => c.topPercent);
   const overallTopPercent =
     validPercents.length > 0
       ? Number(

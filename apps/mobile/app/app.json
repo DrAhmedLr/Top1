@@ -7,7 +7,7 @@
     "userInterfaceStyle": "dark",
     "scheme": "top1",
     "splash": {
-      "backgroundColor": "#0F0A18",
+      "backgroundColor": "#000000",
       "resizeMode": "contain"
     },
     "ios": {
@@ -18,7 +18,7 @@
     "android": {
       "package": "fit.top1.app",
       "adaptiveIcon": {
-        "backgroundColor": "#0F0A18"
+        "backgroundColor": "#000000"
       },
       "intentFilters": [
         {

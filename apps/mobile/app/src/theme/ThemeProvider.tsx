@@ -2,7 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { APP_THEMES, getThemeById, type AppTheme } from './themes';
 
-const THEME_STORAGE_KEY = 'apexlift_theme_id';
+const THEME_STORAGE_KEY = 'top1_theme_id';
+const LEGACY_THEME_STORAGE_KEY = 'apexlift_theme_id';
 
 interface ThemeContextValue {
   theme: AppTheme;
@@ -21,6 +22,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     AsyncStorage.getItem(THEME_STORAGE_KEY)
+      .then(async (stored) => {
+        if (stored) return stored;
+        const legacy = await AsyncStorage.getItem(LEGACY_THEME_STORAGE_KEY);
+        if (legacy) {
+          await AsyncStorage.setItem(THEME_STORAGE_KEY, legacy);
+          await AsyncStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
+        }
+        return legacy;
+      })
       .then((stored) => {
         if (active && stored) {
           setTheme(getThemeById(stored));

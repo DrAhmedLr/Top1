@@ -8,7 +8,7 @@ import {
   type RankedMuscleGroup,
   type RankTier,
   type UnifiedSvgMuscleState,
-} from '@apexlift/shared';
+} from '@top1/shared/client';
 import { trpc } from '../../api/trpc';
 import { MuscleBodygraphSvg, type BodygraphMode } from '../../components/rank/MuscleBodygraphSvg';
 import { MuscleLegendBar } from '../../components/rank/MuscleLegendBar';

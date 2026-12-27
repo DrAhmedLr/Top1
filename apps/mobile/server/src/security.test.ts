@@ -4,7 +4,7 @@ import { createDatabase, type AppDatabase } from './db/index.js';
 import { seedDatabase } from './db/seed.js';
 import { appRouter } from './routers/index.js';
 
-describe('@apexlift/server security, IDOR & crash-prevention regressions', () => {
+describe('@top1/server security, IDOR & crash-prevention regressions', () => {
   let client: Client;
   let db: AppDatabase;
   let aliceToken: string;
@@ -17,8 +17,8 @@ describe('@apexlift/server security, IDOR & crash-prevention regressions', () =>
     db = conn.db;
     await seedDatabase(db);
 
-    const anon = appRouter.createCaller({ db });
-    const alice = await anon.auth.signUp({
+    const anonAlice = appRouter.createCaller({ db, clientIp: '10.1.0.1' });
+    const alice = await anonAlice.auth.signUp({
       email: 'alice.sec@top1.fit',
       password: 'strongpassword1',
       username: 'alice_sec',
@@ -36,7 +36,8 @@ describe('@apexlift/server security, IDOR & crash-prevention regressions', () =>
     aliceToken = alice.accessToken;
     aliceId = alice.user.id;
 
-    const bob = await anon.auth.signUp({
+    const anonBob = appRouter.createCaller({ db, clientIp: '10.1.0.2' });
+    const bob = await anonBob.auth.signUp({
       email: 'bob.sec@top1.fit',
       password: 'strongpassword2',
       username: 'bob_sec',
@@ -109,7 +110,7 @@ describe('@apexlift/server security, IDOR & crash-prevention regressions', () =>
     expect(highRepPost.top1Impact?.syncedBenchmarks.length).toBe(0);
   });
 
-  it('blocks cross-user IDORs on private posts, comments, reactions, physiology biometrics, and private presets', async () => {
+  it('blocks cross-user IDORs on private posts, physiology biometrics, and private presets', async () => {
     const alice = asAlice();
     const bob = asBob();
 
@@ -127,15 +128,6 @@ describe('@apexlift/server security, IDOR & crash-prevention regressions', () =>
     });
 
     await expect(bob.post.getById({ id: privatePost.postId })).rejects.toThrow(/not found/i);
-    await expect(
-      bob.postInteractions.listComments({ postId: privatePost.postId })
-    ).rejects.toThrow(/not found/i);
-    await expect(
-      bob.postInteractions.commentPost({ postId: privatePost.postId, body: 'Snooping' })
-    ).rejects.toThrow(/not found/i);
-    await expect(
-      bob.postInteractions.upsertReaction({ postId: privatePost.postId, reactionKey: '🔥' })
-    ).rejects.toThrow(/not found/i);
 
     // Private physiology/wearables IDOR blocked
     await expect(bob.physiology.getBodyReport({ userId: aliceId })).rejects.toThrow(/private/i);
@@ -158,41 +150,12 @@ describe('@apexlift/server security, IDOR & crash-prevention regressions', () =>
     );
   });
 
-  it('enforces cosmetic ownership, single daily vault claim, and persistent feature requests', async () => {
+  it('exports athlete data archive for active tables only', async () => {
     const alice = asAlice();
-
-    // Unowned title cannot be equipped
-    await expect(
-      alice.shop.equip({ category: 'title', value: 'Apex Challenger' })
-    ).rejects.toThrow(/unlock or purchase/i);
-
-    // Daily Vault claims once per UTC day
-    const firstVault = await alice.gamification.claimDailyVault();
-    expect(firstVault.ok).toBe(true);
-    expect(firstVault.rewardCredits).toBeGreaterThanOrEqual(50);
-
-    const secondVault = await alice.gamification.claimDailyVault();
-    expect(secondVault.ok).toBe(false);
-    expect(secondVault.alreadyClaimed).toBe(true);
-
-    // Feature requests persist and toggle votes cleanly
-    const created = await alice.gamification.createFeatureRequest({
-      title: 'Live Apple Watch Set Sync',
-      description: 'Sync rest timers and completed sets from watch.',
-    });
-    const list1 = await alice.gamification.listFeatureRequests();
-    const item1 = list1.find((r) => r.id === created.id);
-    expect(item1?.votesCount).toBe(1);
-    expect(item1?.votedByMe).toBe(true);
-
-    const toggled = await alice.gamification.toggleFeatureRequestVote({ requestId: created.id });
-    expect(toggled.voted).toBe(false);
-    expect(toggled.votesCount).toBe(0);
-
-    // Export data returns athlete's own archive
     const exported = await alice.user.exportData();
     expect(exported.profile.username).toBe('alice_sec');
     expect(exported.workoutPosts.length).toBeGreaterThanOrEqual(2);
+    expect(exported.schemaVersion).toBe(3);
   });
 
   it('skips seeding hardcoded demo users in production environments', async () => {
@@ -203,7 +166,7 @@ describe('@apexlift/server security, IDOR & crash-prevention regressions', () =>
       await seedDatabase(prodConn.db);
       const caller = appRouter.createCaller({ db: prodConn.db });
       await expect(
-        caller.auth.signIn({ identifier: 'demo@apexlift.app', password: 'demo1234' })
+        caller.auth.signIn({ identifier: 'demo@top1.fit', password: 'demo1234' })
       ).rejects.toThrow(/Invalid email\/username or password/);
     } finally {
       prodConn.client.close();
@@ -307,8 +270,8 @@ describe('@apexlift/server security, IDOR & crash-prevention regressions', () =>
     expect(corrected.xpEarned).toBe(0);
   });
 
-  it('supports revocable private duels, opt-in anonymous funnel events, blocking, and password-confirmed account deletion', async () => {
-    const anon = appRouter.createCaller({ db });
+  it('supports HMAC-gated funnel consent withdrawal and password-confirmed account deletion', async () => {
+    const anon = appRouter.createCaller({ db, clientIp: '10.1.0.9' });
     const temp = await anon.auth.signUp({
       email: 'temp.del@top1.fit',
       password: 'tempPassword123',
@@ -338,16 +301,8 @@ describe('@apexlift/server security, IDOR & crash-prevention regressions', () =>
     const tempPresets = await asTemp().preset.list();
     expect(tempPresets.length).toBeGreaterThanOrEqual(1);
 
-    // Duel lifecycle
-    await asTemp().top1.logObservation({ metricId: 'pushups', value: 18, method: 'manual' });
-    const duel = await asTemp().duel.create({ metricId: 'pushups', title: '30-day climb' });
-    const fetched = await anon.duel.getByCode({ code: duel.code });
-    expect(fetched.title).toBe('30-day climb');
-    await asTemp().duel.revoke({ id: duel.id });
-    await expect(anon.duel.getByCode({ code: duel.code })).rejects.toThrow();
-
-    // Consent-gated anonymous funnel event + withdrawal
-    await anon.analytics.recordFunnelEvent({
+    // Consent-gated anonymous funnel event + HMAC-verified withdrawal
+    const recorded = await anon.analytics.recordFunnelEvent({
       eventId: 'evt_test_123456',
       anonId: 'anon_test_123456',
       variant: 'challenge_first_v1',
@@ -357,7 +312,21 @@ describe('@apexlift/server security, IDOR & crash-prevention regressions', () =>
       localDate: '2026-12-19',
       consentGranted: true,
     });
-    await anon.analytics.withdrawConsent({ anonId: 'anon_test_123456' });
+    expect(recorded.withdrawToken).toBeTruthy();
+
+    await expect(
+      anon.analytics.withdrawConsent({
+        anonId: 'anon_test_123456',
+        withdrawToken: 'forged_token_value_1234567890',
+      })
+    ).rejects.toThrow(/Invalid withdrawal receipt/i);
+
+    await expect(
+      anon.analytics.withdrawConsent({
+        anonId: 'anon_test_123456',
+        withdrawToken: recorded.withdrawToken,
+      })
+    ).resolves.toEqual({ ok: true });
 
     // Wrong password rejected for account deletion
     await expect(asTemp().auth.deleteAccount({ password: 'wrongpassword' })).rejects.toThrow();
@@ -369,6 +338,91 @@ describe('@apexlift/server security, IDOR & crash-prevention regressions', () =>
     const health = await anon.health.healthCheck();
     expect(health.app).toBe('TOP1% API');
     expect(health.dbOk).toBe(true);
-    expect(health.schemaVersion).toMatch(/^00/);
+    expect(health.schemaVersion).toMatch(/^004_/);
+  });
+
+  it('enforces libSQL rate limits on auth.signIn and auth.requestPasswordReset', async () => {
+    const rateCaller = appRouter.createCaller({ db, clientIp: '198.51.100.77' });
+
+    for (let i = 0; i < 10; i++) {
+      await expect(
+        rateCaller.auth.signIn({ identifier: 'alice.sec@top1.fit', password: 'wrong' })
+      ).rejects.toThrow(/Invalid email\/username or password/i);
+    }
+    await expect(
+      rateCaller.auth.signIn({ identifier: 'alice.sec@top1.fit', password: 'wrong' })
+    ).rejects.toThrow(/Too many requests/i);
+
+    const resetCaller = appRouter.createCaller({ db, clientIp: '198.51.100.88' });
+    for (let i = 0; i < 3; i++) {
+      await resetCaller.auth.requestPasswordReset({ email: 'missing.user@top1.fit' });
+    }
+    await expect(
+      resetCaller.auth.requestPasswordReset({ email: 'missing.user@top1.fit' })
+    ).rejects.toThrow(/Too many requests/i);
+  });
+
+  it('rolls back signUp atomically when a later insert inside the transaction fails', async () => {
+    await client.execute(
+      `CREATE TRIGGER fail_session_once BEFORE INSERT ON sessions WHEN NEW.user_id IN (SELECT id FROM users WHERE email = 'rollback.test@top1.fit') BEGIN SELECT RAISE(ABORT, 'simulated_tx_failure'); END;`
+    );
+    try {
+      const caller = appRouter.createCaller({ db, clientIp: '198.51.100.99' });
+      await expect(
+        caller.auth.signUp({
+          email: 'rollback.test@top1.fit',
+          password: 'password123',
+          username: 'rollback_user',
+          displayName: 'Rollback User',
+          rankingSex: 'Male',
+          age: 26,
+          heightCm: 178,
+          bodyweightKg: 78,
+          unitWeight: 'kg',
+          unitMeasure: 'cm',
+          fitnessGoal: 'build_muscle',
+          experienceLevel: 'beginner',
+          weeklyWorkoutGoal: 3,
+        })
+      ).rejects.toThrow();
+
+      const check = await client.execute({
+        sql: 'SELECT COUNT(*) AS cnt FROM users WHERE email = ?',
+        args: ['rollback.test@top1.fit'],
+      });
+      expect(Number(check.rows[0]?.cnt ?? 0)).toBe(0);
+    } finally {
+      await client.execute('DROP TRIGGER IF EXISTS fail_session_once;');
+    }
+  });
+
+  it('supports HttpOnly cookie-backed refreshToken and clears cookie on removeSession', async () => {
+    const cookieJar: Array<string | null> = [];
+    const loginCaller = appRouter.createCaller({
+      db,
+      clientIp: '198.51.100.120',
+      setRefreshCookie: (token) => cookieJar.push(token),
+    });
+
+    const signedIn = await loginCaller.auth.signIn({
+      identifier: 'alice.sec@top1.fit',
+      password: 'strongpassword1',
+    });
+    expect(cookieJar.at(-1)).toBe(signedIn.refreshToken);
+
+    const cookieCaller = appRouter.createCaller({
+      db,
+      clientIp: '198.51.100.120',
+      refreshCookie: signedIn.refreshToken,
+      setRefreshCookie: (token) => cookieJar.push(token),
+    });
+
+    const refreshed = await cookieCaller.auth.refreshToken();
+    expect(refreshed.accessToken).toBeTruthy();
+
+    await cookieCaller.auth.removeSession();
+    expect(cookieJar.at(-1)).toBeNull();
+
+    await expect(cookieCaller.auth.refreshToken()).rejects.toThrow(/Session not found/i);
   });
 });

@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, or } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import {
   buildAthleteDossier,
   COMPETITIVE_CHALLENGE_METRICS,
@@ -18,19 +18,15 @@ import {
   type TrainingEvent,
   type Values,
   type WearableDailySnapshot,
-  type WearableSource,
 } from '@top1/engine';
-import { topPercentToBadge, topPercentToRating } from '@apexlift/shared';
+import { topPercentToBadge, topPercentToRating } from '@top1/shared';
 import type { AppDatabase } from '../db/index.js';
 import {
   coachDecisions,
-  customExerciseOntology,
   metricObservations,
   personalWorkspaces,
-  publicDuels,
   trainingLedgerEvents,
   users,
-  wearableSnapshots,
 } from '../db/schema.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -128,7 +124,7 @@ export async function loadUserTop1Context(
   const timeZone = user.timeZone || 'UTC';
   const today = dayInZone(asOf, timeZone);
 
-  const [obsRows, wsRows, ledgerRows, wearRows, customRows, decRows] = await Promise.all([
+  const [obsRows, wsRows, ledgerRows, decRows] = await Promise.all([
     db
       .select()
       .from(metricObservations)
@@ -144,15 +140,6 @@ export async function loadUserTop1Context(
       .from(trainingLedgerEvents)
       .where(eq(trainingLedgerEvents.userId, user.id))
       .orderBy(asc(trainingLedgerEvents.sequence), asc(trainingLedgerEvents.recordedAt)),
-    db
-      .select()
-      .from(wearableSnapshots)
-      .where(eq(wearableSnapshots.userId, user.id))
-      .orderBy(asc(wearableSnapshots.dateIso)),
-    db
-      .select()
-      .from(customExerciseOntology)
-      .where(eq(customExerciseOntology.userId, user.id)),
     db
       .select()
       .from(coachDecisions)
@@ -305,24 +292,8 @@ export async function loadUserTop1Context(
     data: safeJson(r.dataJson, {} as TrainingEvent['data']),
   }));
 
-  const wearableHistory: WearableDailySnapshot[] = wearRows.map((w: typeof wearableSnapshots.$inferSelect) => ({
-    date: w.dateIso,
-    source: w.source as WearableSource,
-    hrvRmssdMs: w.hrvRmssdMs ?? undefined,
-    hrvStatistic: w.hrvRmssdMs != null ? 'rmssd' : undefined,
-    restingHeartRateBpm: w.restingHeartRateBpm ?? undefined,
-    totalSleepMinutes: w.totalSleepMinutes ?? undefined,
-    sleepEfficiencyPercent: w.sleepEfficiencyPercent ?? undefined,
-    wristTempDeviationC: w.wristTempDeviationC ?? undefined,
-    respiratoryRateBpm: w.respiratoryRateBpm ?? undefined,
-    cardioLoadTrimp: w.cardioLoadTrimp ?? undefined,
-    vo2Max: w.vo2Max ?? undefined,
-    gpsRun5kMinutes: w.gpsRun5kMinutes ?? undefined,
-  }));
-
-  const customExercises: ExerciseDefinition[] = customRows
-    .map((r: typeof customExerciseOntology.$inferSelect) => safeJson<ExerciseDefinition | null>(r.definitionJson, null))
-    .filter((x: ExerciseDefinition | null): x is ExerciseDefinition => x !== null);
+  const wearableHistory: WearableDailySnapshot[] = [];
+  const customExercises: ExerciseDefinition[] = [];
 
   const dossier = buildAthleteDossier({
     owner: user.id,
@@ -368,56 +339,12 @@ export async function loadUserTop1Context(
   };
 }
 
-export async function syncActiveDuelsForUser(
-  db: DbExecutor,
-  userId: string,
-  latestValues: Values
-): Promise<number> {
-  const rows: Array<typeof publicDuels.$inferSelect> = await db
-    .select()
-    .from(publicDuels)
-    .where(
-      and(
-        isNull(publicDuels.revokedAt),
-        or(
-          eq(publicDuels.creatorUserId, userId),
-          eq(publicDuels.challengerUserId, userId)
-        )
-      )
-    );
-  const now = new Date().toISOString();
-  let updated = 0;
-  for (const duel of rows) {
-    const val = latestValues[duel.metricId];
-    if (typeof val !== 'number' || !Number.isFinite(val)) continue;
-    const rounded = Number(val.toFixed(3));
-    if (duel.creatorUserId === userId && duel.creatorCurrentValue !== rounded) {
-      await db
-        .update(publicDuels)
-        .set({ creatorCurrentValue: rounded, updatedAt: now })
-        .where(eq(publicDuels.id, duel.id));
-      updated += 1;
-    } else if (
-      duel.challengerUserId === userId &&
-      duel.challengerCurrentValue !== rounded
-    ) {
-      await db
-        .update(publicDuels)
-        .set({ challengerCurrentValue: rounded, updatedAt: now })
-        .where(eq(publicDuels.id, duel.id));
-      updated += 1;
-    }
-  }
-  return updated;
-}
-
 export async function syncUserTop1Standings(
   db: DbExecutor,
   user: UserRow,
   options?: { fallbackRankLabel?: string }
 ) {
   const ctx = await loadUserTop1Context(db, user);
-  await syncActiveDuelsForUser(db, user.id, ctx.values);
   const overall = overallPerformance(ctx.values, ctx.details, ctx.profile);
   const scientific = ctx.isYouthProfile
     ? { ...evaluate({}, ctx.profile, {}), ready: false, modelScore: 0 }

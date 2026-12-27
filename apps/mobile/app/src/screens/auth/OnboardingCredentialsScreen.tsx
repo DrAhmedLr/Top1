@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { formatWeight } from '@apexlift/shared';
+import { formatWeight } from '@top1/shared/client';
 import { trpc } from '../../api/trpc';
 import {
   AppButton,

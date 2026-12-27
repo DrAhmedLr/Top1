@@ -8,6 +8,9 @@ import { verifyAccessToken } from './lib/auth.js';
 export interface TRPCContext {
   db: AppDatabase;
   authorizationHeader?: string;
+  clientIp?: string;
+  refreshCookie?: string;
+  setRefreshCookie?: (token: string | null) => void;
 }
 
 const t = initTRPC.context<TRPCContext>().create({
@@ -33,35 +36,33 @@ export const protectedProcedure = t.procedure.use(async ({ ctx, next }) => {
     });
   }
 
-  const [session] = await ctx.db
-    .select()
+  // Single JOIN round-trip instead of sequential sessions + users queries
+  const [row] = await ctx.db
+    .select({
+      session: sessions,
+      user: users,
+    })
     .from(sessions)
+    .innerJoin(users, eq(sessions.userId, users.id))
     .where(eq(sessions.id, verified.payload.sid))
     .limit(1);
 
-  if (!session || session.revokedAt) {
+  if (!row || row.session.revokedAt) {
     throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Session not found' });
   }
 
-  if (session.userId !== verified.payload.sub || new Date(session.expiresAt).getTime() <= Date.now()) {
+  if (
+    row.session.userId !== verified.payload.sub ||
+    new Date(row.session.expiresAt).getTime() <= Date.now()
+  ) {
     throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Invalid session' });
-  }
-
-  const [user] = await ctx.db
-    .select()
-    .from(users)
-    .where(eq(users.id, verified.payload.sub))
-    .limit(1);
-
-  if (!user) {
-    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'User not found' });
   }
 
   return next({
     ctx: {
       ...ctx,
-      user,
-      session,
+      user: row.user,
+      session: row.session,
     },
   });
 });
